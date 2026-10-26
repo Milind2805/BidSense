@@ -1,4 +1,4 @@
-# Tender RAG
+# BidSense
 
 Ask questions about construction tender documents and get answers with page citations. Built on real e-procurement tender PDFs (including scanned pages), using free tools only: local embeddings and the Gemini free tier.
 
