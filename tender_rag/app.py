@@ -5,7 +5,7 @@ import os
 
 import streamlit as st
 
-st.set_page_config(page_title="Tender RAG", page_icon="📄")
+st.set_page_config(page_title="BidSense", page_icon="📄")
 
 # On Streamlit Cloud the key comes from the app's Secrets; locally ask.py reads it from .env.
 # It must be in the environment BEFORE ask.py is imported (ask.py creates the Gemini client on import).
@@ -41,7 +41,7 @@ with st.sidebar:
     st.write("Code: github.com/Milind2805/Tender_RAG")
     st.caption("Free demo: the first load can take a minute, and the Gemini free tier can be busy.")
 
-st.title("📄 Tender RAG")
+st.title("📄 BidSense")
 st.caption("Ask about the tender document. Answers can be wrong: always check the cited page.")
 
 try:
