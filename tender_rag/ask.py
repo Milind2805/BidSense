@@ -1,12 +1,3 @@
-# ask.py
-# Question answering over the tender documents: hybrid retrieval (query.py) + Gemini.
-#
-# Defaults (best eval results): index _500ft, hybrid search, top_k 10, neighbours on, query rewriting on.
-# Turn a feature off with $env:RAG_NEIGHBORS="0" or $env:RAG_MULTIQ="0".
-# Index choice (default: the table-aware index built with --tag _500ft):
-#   $env:RAG_INDEX="default"   ; python ask.py     -> original chunks.json / embeddings.npy
-#   $env:RAG_INDEX="_500ft2"   ; python ask.py     -> another tagged index
-#   $env:RAG_MODE="dense"      ; python ask.py     -> dense | bm25 | hybrid (default hybrid)
 import logging
 import os
 import re
@@ -16,26 +7,25 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# hide the Gemini SDK's "automatic function calling" notice
 logging.getLogger("google_genai").setLevel(logging.ERROR)
 warnings.filterwarnings("ignore", message=".*automatic function calling.*")
 
 _INDEX = os.environ.get("RAG_INDEX", "_500ft")
-os.environ["RAG_TAG"] = "" if _INDEX == "default" else _INDEX   # read by query.py on import
+os.environ["RAG_TAG"] = "" if _INDEX == "default" else _INDEX   
 
 from google import genai
 from google.genai import types
 
 from query import search
 
-MODEL = "gemini-3.5-flash-lite"   # check AI Studio for a current free Flash/Flash-Lite model name
-MIN_SCORE = float(os.environ.get("RAG_MIN_SCORE", "0.60"))   # refuse when the best dense score is below this
-TOP_K = int(os.environ.get("RAG_TOP_K", "10"))   # chunks sent to Gemini (eval: full@5 0.57, full@10 0.86)
+MODEL = "gemini-3.5-flash-lite"   
+MIN_SCORE = float(os.environ.get("RAG_MIN_SCORE", "0.60"))   
+TOP_K = int(os.environ.get("RAG_TOP_K", "10"))   
 MODE = os.environ.get("RAG_MODE", "hybrid")
-NEIGHBORS = int(os.environ.get("RAG_NEIGHBORS", "1"))   # 1 = also send the next chunk of the 3 best hits
-MULTIQ = int(os.environ.get("RAG_MULTIQ", "1"))         # 1 = also search with 2 rewordings of the question
+NEIGHBORS = int(os.environ.get("RAG_NEIGHBORS", "1"))   
+MULTIQ = int(os.environ.get("RAG_MULTIQ", "1"))        
 
-client = genai.Client()           # reads GEMINI_API_KEY from the environment
+client = genai.Client()           
 
 INSTRUCTIONS = (
     "You answer questions about a government tender document using ONLY the excerpts below. "
