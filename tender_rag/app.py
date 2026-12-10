@@ -69,7 +69,7 @@ if question:
         with st.spinner("Searching the tender..."):
             try:
                 text, hits = ask.answer(question)
-            except Exception:  # e.g. Gemini free-tier rate limit or a retired model name
+            except Exception as e:  # e.g. Gemini free-tier rate limit or a retired model name
                 st.session_state.n_asked -= 1
                 st.error("Could not get an answer right now (the free Gemini quota may be busy). "
                          "Wait about 15 seconds and try again.")
