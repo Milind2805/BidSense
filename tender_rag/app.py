@@ -1,19 +1,14 @@
-# app.py
-# Streamlit demo for Tender RAG: wraps ask.answer() (hybrid retrieval + Gemini) in a small web UI.
-# Run locally from the repo folder:  streamlit run app.py
 import os
 
 import streamlit as st
 
 st.set_page_config(page_title="BidSense", page_icon="📄")
 
-# On Streamlit Cloud the key comes from the app's Secrets; locally ask.py reads it from .env.
-# It must be in the environment BEFORE ask.py is imported (ask.py creates the Gemini client on import).
 try:
     if "GEMINI_API_KEY" in st.secrets:
         os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
 except Exception:
-    pass  # no secrets file when running locally
+    pass  
 
 MAX_QUESTIONS = 10  # per browser session, to protect the shared free Gemini quota
 EXAMPLES = [
