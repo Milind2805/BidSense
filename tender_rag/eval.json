@@ -16,7 +16,8 @@
       "1314",
       "30.09.2026"
     ],
-    "gold_keywords": []
+    "gold_keywords": [],
+    "split": "dev"
   },
   {
     "id": "q02",
@@ -31,7 +32,8 @@
     "answerable": true,
     "gold_keywords": [
       "nagar parishad chhapiheda"
-    ]
+    ],
+    "split": "dev"
   },
   {
     "id": "q03",
@@ -51,7 +53,8 @@
     "gold_keywords": [
       "03 month"
     ],
-    "notes": "Two facts in one question: score amount and completion period separately."
+    "notes": "Two facts in one question: score amount and completion period separately.",
+    "split": "dev"
   },
   {
     "id": "q04",
@@ -68,7 +71,8 @@
       "4310"
     ],
     "verify": true,
-    "notes": "Page 4 table row: estimated cost 431005, Rs.4310.00 (EMD, 1% of cost), Rs. 2000/- (bid document fee, the wrong answer ask.py gave). Page 16 bid data sheet has Rs. 14821/- right before the EMD online-payment account details: open page 16 and read the label next to it. If it is also an EMD/bid security, the document is inconsistent: set type to 'conflict' and list both in gold_answer."
+    "notes": "Page 4 table row: estimated cost 431005, Rs.4310.00 (EMD, 1% of cost), Rs. 2000/- (bid document fee, the wrong answer ask.py gave). Page 16 bid data sheet has Rs. 14821/- right before the EMD online-payment account details: open page 16 and read the label next to it. If it is also an EMD/bid security, the document is inconsistent: set type to 'conflict' and list both in gold_answer.",
+    "split": "dev"
   },
   {
     "id": "q05",
@@ -92,7 +96,8 @@
       "receipt"
     ],
     "verify": true,
-    "notes": "Gold string is cut off on screen after 'tender docu...'. Check it against the PDF and confirm the list is complete (the 'pur. receipt' wording too)."
+    "notes": "Gold string is cut off on screen after 'tender docu...'. Check it against the PDF and confirm the list is complete (the 'pur. receipt' wording too).",
+    "split": "dev"
   },
   {
     "id": "q06",
@@ -114,7 +119,8 @@
     "gold_items": [
       "valid registration with Government of Madhya Pradesh PWD in appropriate class (or proof of application for registration)",
       "valid registration at the time of signing of the Contract"
-    ]
+    ],
+    "split": "dev"
   },
   {
     "id": "q07",
@@ -131,7 +137,8 @@
     "gold_keywords": [
       "forfeiture",
       "earnest money"
-    ]
+    ],
+    "split": "dev"
   },
   {
     "id": "q08",
@@ -146,7 +153,8 @@
     "gold_keywords": [
       "more than one bid",
       "disqualified"
-    ]
+    ],
+    "split": "dev"
   },
   {
     "id": "q09",
@@ -162,7 +170,8 @@
     "gold_keywords": [
       "two working days",
       "technical bid"
-    ]
+    ],
+    "split": "dev"
   },
   {
     "id": "q10",
@@ -182,7 +191,8 @@
     "gold_keywords": [
       "defect liability"
     ],
-    "notes": "Check gold_pages 50 and 57 are physical PDF page numbers, not printed ones."
+    "notes": "Check gold_pages 50 and 57 are physical PDF page numbers, not printed ones.",
+    "split": "dev"
   },
   {
     "id": "q11",
@@ -198,7 +208,8 @@
       "180"
     ],
     "verify": true,
-    "notes": "Question text was cut off on screen after 'closing'; 'date' is assumed. Same fact as q12 (paraphrase pair). gold_pages changed from [9, 16] to [16]: diag_pages.py found '180' only on page 16. Check page 9 in the PDF before reverting."
+    "notes": "Question text was cut off on screen after 'closing'; 'date' is assumed. Same fact as q12 (paraphrase pair). gold_pages changed from [9, 16] to [16]: diag_pages.py found '180' only on page 16. Check page 9 in the PDF before reverting.",
+    "split": "dev"
   },
   {
     "id": "q12",
@@ -213,7 +224,8 @@
     "gold_numbers": [
       "180"
     ],
-    "notes": "Paraphrase pair with q11: compare their retrieval results. gold_pages changed from [9, 16] to [16]: diag_pages.py found '180' only on page 16. Check page 9 in the PDF before reverting."
+    "notes": "Paraphrase pair with q11: compare their retrieval results. gold_pages changed from [9, 16] to [16]: diag_pages.py found '180' only on page 16. Check page 9 in the PDF before reverting.",
+    "split": "dev"
   },
   {
     "id": "q13",
@@ -229,7 +241,8 @@
       "53046410126",
       "SBIN0010807"
     ],
-    "notes": "Scanned page: depends on OCR quality. Check the OCR text for page 16."
+    "notes": "Scanned page: depends on OCR quality. Check the OCR text for page 16.",
+    "split": "dev"
   },
   {
     "id": "q14",
@@ -245,7 +258,8 @@
       "1.5",
       "bid capacity"
     ],
-    "notes": "Formula page may be scanned. Check OCR on page 29."
+    "notes": "Formula page may be scanned. Check OCR on page 29.",
+    "split": "dev"
   },
   {
     "id": "q15",
@@ -254,7 +268,8 @@
     "gold_pages": [],
     "gold_answer": null,
     "type": "unanswerable",
-    "answerable": false
+    "answerable": false,
+    "split": "dev"
   },
   {
     "id": "q16",
@@ -263,6 +278,309 @@
     "gold_pages": [],
     "gold_answer": null,
     "type": "unanswerable",
-    "answerable": false
+    "answerable": false,
+    "split": "dev"
+  },
+  {
+    "id": "t01",
+    "question": "When will the bids be opened?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      17
+    ],
+    "gold_answer": "21.10.2026, 11:00 AM",
+    "type": "simple_facts",
+    "answerable": true,
+    "gold_numbers": [
+      "21.10.2026"
+    ],
+    "gold_keywords": [],
+    "split": "test"
+  },
+  {
+    "id": "t02",
+    "question": "How much performance security is required for building works?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      16
+    ],
+    "gold_answer": "3% of the contract amount for building works",
+    "type": "numbers_with_units",
+    "answerable": true,
+    "gold_numbers": [],
+    "gold_keywords": [
+      "building works"
+    ],
+    "split": "test"
+  },
+  {
+    "id": "t03",
+    "question": "When does a bidder have to give additional performance security?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      16
+    ],
+    "gold_answer": "When the bid rate is more than 10 percent below the PAC; bids less than 10 percent below PAC are considered unworkable",
+    "type": "conditions",
+    "answerable": true,
+    "gold_numbers": [],
+    "gold_keywords": [
+      "additional performance",
+      "10 percent"
+    ],
+    "split": "test"
+  },
+  {
+    "id": "t04",
+    "question": "What percentage of performance security is deducted from each running bill?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      16
+    ],
+    "gold_answer": "7% Performance Security deduction from each running bill",
+    "type": "numbers_with_units",
+    "answerable": true,
+    "gold_numbers": [],
+    "gold_keywords": [
+      "7 performance security",
+      "running bill"
+    ],
+    "split": "test"
+  },
+  {
+    "id": "t05",
+    "question": "For how long must the EMD remain valid?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      16
+    ],
+    "gold_answer": "Six Months or More",
+    "type": "simple_facts",
+    "answerable": true,
+    "gold_numbers": [],
+    "gold_keywords": [
+      "six months"
+    ],
+    "split": "test"
+  },
+  {
+    "id": "t06",
+    "question": "Within how many days of the Letter of Acceptance must the performance security be submitted?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      35
+    ],
+    "gold_answer": "Within 15 (Fifteen) days from the date of issue of the letter",
+    "type": "numbers_with_units",
+    "answerable": true,
+    "gold_numbers": [
+      "15"
+    ],
+    "gold_keywords": [],
+    "split": "test"
+  },
+  {
+    "id": "t07",
+    "question": "Until when must the performance security bank guarantee stay valid?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      35
+    ],
+    "gold_answer": "Up to three months after the expiry of the defects liability period",
+    "type": "conditions",
+    "answerable": true,
+    "gold_numbers": [],
+    "gold_keywords": [
+      "three months",
+      "defect"
+    ],
+    "split": "test"
+  },
+  {
+    "id": "t08",
+    "question": "In a joint venture, what minimum share must the lead partner hold?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      25,
+      73
+    ],
+    "gold_answer": "Minimum 51%",
+    "type": "numbers_with_units",
+    "answerable": true,
+    "gold_numbers": [
+      "51"
+    ],
+    "gold_keywords": [],
+    "split": "test"
+  },
+  {
+    "id": "t09",
+    "question": "How is the value of past works brought to the present price level for the bid capacity formula?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      29
+    ],
+    "gold_answer": "10% weightage per year is given to bring the value of work executed to present price level",
+    "type": "two_sections_combined",
+    "answerable": true,
+    "gold_numbers": [],
+    "gold_keywords": [
+      "10 weightage per year"
+    ],
+    "split": "test"
+  },
+  {
+    "id": "t10",
+    "question": "Which body settles disputes by arbitration under this contract?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [
+      44
+    ],
+    "gold_answer": "Madhya Pradesh Arbitration Tribunal",
+    "type": "simple_facts",
+    "answerable": true,
+    "gold_numbers": [],
+    "gold_keywords": [
+      "arbitration tribunal"
+    ],
+    "split": "test"
+  },
+  {
+    "id": "t11",
+    "question": "Who is the contractor that won this tender?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [],
+    "gold_answer": "",
+    "type": "unanswerable",
+    "answerable": false,
+    "gold_numbers": [],
+    "gold_keywords": [],
+    "split": "test"
+  },
+  {
+    "id": "t12",
+    "question": "What is the GST registration number of the Nagar Parishad?",
+    "doc": "TenderDocument.pdf",
+    "gold_pages": [],
+    "gold_answer": "",
+    "type": "unanswerable",
+    "answerable": false,
+    "gold_numbers": [],
+    "gold_keywords": [],
+    "split": "test"
+  },
+  {
+    "id": "n01",
+    "question": "What is the tender ID in the tender notice?",
+    "doc": "Tendernotice_1.pdf",
+    "gold_pages": [
+      1
+    ],
+    "gold_answer": "2026_UAD_540449_1",
+    "type": "simple_facts",
+    "answerable": true,
+    "gold_numbers": [],
+    "gold_keywords": [
+      "540449"
+    ],
+    "split": "test"
+  },
+  {
+    "id": "n02",
+    "question": "What is the last date for the tender in the notice?",
+    "doc": "Tendernotice_1.pdf",
+    "gold_pages": [
+      1
+    ],
+    "gold_answer": "19.10.2026 / 17:30",
+    "type": "simple_facts",
+    "answerable": true,
+    "gold_numbers": [
+      "19.10.2026"
+    ],
+    "gold_keywords": [],
+    "split": "test"
+  },
+  {
+    "id": "n03",
+    "question": "What are the cost of the tender form and the EMD in the tender notice?",
+    "doc": "Tendernotice_1.pdf",
+    "gold_pages": [
+      1
+    ],
+    "gold_answer": "Tender form Rs. 2000, EMD Rs. 4310",
+    "type": "numbers_with_units",
+    "answerable": true,
+    "gold_numbers": [
+      "2000",
+      "4310"
+    ],
+    "gold_keywords": [],
+    "split": "test"
+  },
+  {
+    "id": "n04",
+    "question": "What email address is given in the tender notice?",
+    "doc": "Tendernotice_1.pdf",
+    "gold_pages": [
+      1
+    ],
+    "gold_answer": "cmonpchh@gmail.com",
+    "type": "simple_facts",
+    "answerable": true,
+    "gold_numbers": [],
+    "gold_keywords": [
+      "cmonpchh"
+    ],
+    "split": "test"
+  },
+  {
+    "id": "e01",
+    "question": "What is the gross amount of the estimate in the technical sanction?",
+    "doc": "esima12.pdf",
+    "gold_pages": [
+      1,
+      3
+    ],
+    "gold_answer": "Rs. 5,08,586",
+    "type": "scanned_hindi",
+    "answerable": true,
+    "gold_numbers": [
+      "508586"
+    ],
+    "gold_keywords": [],
+    "split": "test"
+  },
+  {
+    "id": "e02",
+    "question": "Under which rule is the technical sanction granted?",
+    "doc": "esima12.pdf",
+    "gold_pages": [
+      1
+    ],
+    "gold_answer": "Rule 238 of the MP Municipalities (Accounts & Finance) Rules 2018",
+    "type": "scanned_hindi",
+    "answerable": true,
+    "gold_numbers": [
+      "238"
+    ],
+    "gold_keywords": [],
+    "split": "test"
+  },
+  {
+    "id": "e03",
+    "question": "What amount of work is sanctioned based on the Schedule of Rates?",
+    "doc": "esima12.pdf",
+    "gold_pages": [
+      1
+    ],
+    "gold_answer": "Rs. 4,31,005",
+    "type": "scanned_hindi",
+    "answerable": true,
+    "gold_numbers": [
+      "431005"
+    ],
+    "gold_keywords": [],
+    "split": "test"
   }
 ]

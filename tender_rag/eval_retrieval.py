@@ -1,10 +1,11 @@
 """
 Retrieval evaluation for the tender RAG project.
 
-    python eval_retrieval.py                                # compare dense, bm25, hybrid on chunks.json
-    python eval_retrieval.py --tag _500                     # same, on chunks_500.json / embeddings_500.npy
+    python eval_retrieval.py                                # compare dense, bm25, hybrid
+    python eval_retrieval.py --rerank                       # same, with the cross-encoder reranker
     python eval_retrieval.py --modes hybrid --k 3 5 8       # one mode, full report
     python eval_retrieval.py --modes dense bm25 hybrid --verbose   # full report for every mode
+    python eval_retrieval.py --split test                   # only the held-out questions
 
 Metrics for answerable questions:
     any@k    at least one gold page appears in the top-k chunks
@@ -14,11 +15,11 @@ Metrics for answerable questions:
     evid@k   fraction of gold numbers/keywords found in the text of the top-k chunks
     full@k   share of questions where ALL gold numbers/keywords are in the top-k chunks text
              (the strictest and most useful number: the answer text really was retrieved)
-For unanswerable questions: a top-1 score threshold sweep (refuse when score < t).
+For unanswerable questions: top-1 scores, to choose the refusal threshold (RAG_REFUSE_BELOW
+with --rerank, RAG_MIN_SCORE without it).
 """
 import argparse
 import json
-import os
 import re
 import statistics
 from collections import defaultdict
@@ -29,15 +30,23 @@ PAGE_OFFSET = 0
 
 
 # --------------------------------------------------------------------------------------
-# Retrieval adapter (uses query.search; index chosen by RAG_TAG, set in main())
+# Retrieval adapter
 # --------------------------------------------------------------------------------------
-def retrieve(question, k, doc=None, mode="hybrid"):
-    from query import search
+LIB = None
+RERANK = False
+POOL = 10
 
-    return [
-        {"page": int(r["page"]) + PAGE_OFFSET, "text": r["text"], "score": r["score"]}
-        for r in search(question, k, doc, mode=mode)
-    ]
+
+def retrieve(question, k, doc=None, mode="hybrid"):
+    from query import rerank
+
+    hits = LIB.search(question, max(k, POOL), [doc] if doc else None, mode=mode)
+    if RERANK:
+        hits = rerank(question, hits)
+        for h in hits:
+            h["score"] = h["rerank"]
+    return [{"page": int(h["page"]) + PAGE_OFFSET, "text": h["text"], "score": h["score"]}
+            for h in hits[:k]]
 
 
 # --------------------------------------------------------------------------------------
@@ -135,8 +144,8 @@ def report(mode, per_q, items, ks):
     if not bad:
         print("  none")
 
-    if top1_unans and mode != "bm25":
-        print("\nRefusal sweep (refuse when top-1 dense score < t)")
+    if top1_unans and (mode != "bm25" or RERANK):
+        print("\nRefusal threshold: refuse when top-1 score < t")
         print(f"  unanswerable top-1: {[round(s, 3) for s in top1_unans]}")
         print(f"  answerable   top-1: min={min(top1_ans):.3f} median={statistics.median(top1_ans):.3f} "
               f"max={max(top1_ans):.3f}")
@@ -152,23 +161,31 @@ def summary_row(mode, per_q, ks):
 
 
 def main():
-    global PAGE_OFFSET
+    global PAGE_OFFSET, LIB, RERANK, POOL
     ap = argparse.ArgumentParser()
     ap.add_argument("--k", type=int, nargs="+", default=[1, 3, 5, 10])
     ap.add_argument("--modes", nargs="+", default=["dense", "bm25", "hybrid"],
                     choices=["dense", "bm25", "hybrid"])
-    ap.add_argument("--tag", default="", help="index suffix, e.g. _500")
+    ap.add_argument("--rerank", action="store_true", help="rerank the top --pool hits first")
+    ap.add_argument("--pool", type=int, default=10, help="hits passed to the reranker")
+    ap.add_argument("--split", choices=["dev", "test"], help="only questions from this split")
     ap.add_argument("--page-offset", type=int, default=0)
     ap.add_argument("--verbose", action="store_true", help="full report for every mode")
     args = ap.parse_args()
-    PAGE_OFFSET = args.page_offset
-    os.environ["RAG_TAG"] = args.tag          # must be set before query.py is imported
+    PAGE_OFFSET, RERANK, POOL = args.page_offset, args.rerank, args.pool
     ks = sorted(set(args.k))
 
+    import query
+    LIB = query.load_library(embeddings=any(m != "bm25" for m in args.modes))
+
     items = json.loads(EVAL_PATH.read_text(encoding="utf-8"))
+    items = [q for q in items if q.get("doc") in LIB.docs]
+    if args.split:
+        items = [q for q in items if q.get("split") == args.split]
     n_ans = sum(1 for q in items if q["answerable"])
-    print(f"Index: chunks{args.tag}.json | questions: {len(items)} ({n_ans} answerable, "
-          f"{len(items) - n_ans} unanswerable)")
+    tag = "_rerank" if RERANK else ""
+    print(f"Docs: {LIB.names()} | questions: {len(items)} ({n_ans} answerable, "
+          f"{len(items) - n_ans} unanswerable) | rerank={RERANK}")
 
     rows = []
     for mode in args.modes:
@@ -176,16 +193,16 @@ def main():
         if args.verbose or len(args.modes) == 1:
             report(mode, per_q, items, ks)
         rows.append(summary_row(mode, per_q, ks))
-        Path(f"eval_results_{mode}{args.tag}.json").write_text(
+        Path(f"eval_results_{mode}{tag}.json").write_text(
             json.dumps(per_q, indent=2, default=str), encoding="utf-8")
 
     k5, k10 = rows[0][6], rows[0][7]
-    print(f"\n=== Comparison (index '{args.tag or 'default'}') ===")
+    print(f"\n=== Comparison (rerank={RERANK}) ===")
     print(f"{'mode':<8} {'any@' + str(k5):>7} {'full@' + str(k5):>8} {'full@' + str(k10):>8} "
           f"{'MRR':>6} {'evid@' + str(k5):>8}")
     for mode, a, f5, f10, mrr, ev, _, _ in rows:
         print(f"{mode:<8} {a:7.2f} {f5:8.2f} {f10:8.2f} {mrr:6.3f} {ev:8.2f}")
-    print("\nPer-question results saved to eval_results_<mode><tag>.json")
+    print("\nPer-question results saved to eval_results_<mode>.json")
     print("Run with --modes <one mode> for the full report (misses, per-type, refusal sweep).")
 
 

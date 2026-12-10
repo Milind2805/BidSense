@@ -1,4 +1,5 @@
 import os
+import tempfile
 
 import streamlit as st
 
@@ -8,9 +9,13 @@ try:
     if "GEMINI_API_KEY" in st.secrets:
         os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
 except Exception:
-    pass  
+    pass
 
-MAX_QUESTIONS = 10  # per browser session, to protect the shared free Gemini quota
+MAX_QUESTIONS = 10   # Gemini calls per browser session, to protect the shared free quota
+MAX_UPLOAD_MB = 20
+MAX_PAGES = 150
+MAX_UPLOADS = 3
+EXAMPLE_DOC = "TenderDocument.pdf"
 EXAMPLES = [
     "How long must the bid remain valid after the bid submission closing date?",
     "What is the period of validity of the submitted tender proposal?",
@@ -18,72 +23,164 @@ EXAMPLES = [
 ]
 
 
-@st.cache_resource(show_spinner="Loading the search index (first run only)...")
-def load_pipeline():
-    import ask  # loads chunks, builds the BM25 index, creates the Gemini client
+@st.cache_resource(show_spinner="Loading the search index (first run can take a few minutes)...")
+def base_library():
+    import query
 
-    ask.search("warm up", 1, mode="hybrid")  # loads the embedding model once
-    return ask
+    lib = query.load_library()
+    query.rerank("warm up", lib.search("warm up", 2, mode="hybrid"))   # load both models once
+    return lib
 
-
-with st.sidebar:
-    st.header("About")
-    st.write(
-        "Question answering over a public government tender document. "
-        "Hybrid retrieval (BM25 + embeddings) feeds Gemini, which must cite the page."
-    )
-    st.write("Evaluated on a hand-written 16-question set; see the README for results and limitations.")
-    st.write("Code: github.com/Milind2805/Tender_RAG")
-    st.caption("Free demo: the first load can take a minute, and the Gemini free tier can be busy.")
-
-st.title("📄 BidSense")
-st.caption("Ask about the tender document. Answers can be wrong: always check the cited page.")
 
 try:
-    ask = load_pipeline()
+    import ask
+    import facts
+    import query
+
+    base = base_library()
 except Exception as e:
     import traceback
 
-    traceback.print_exc()  # full traceback goes to the app logs (Manage app)
+    traceback.print_exc()   # full traceback goes to the app logs (Manage app)
     st.error(f"The app could not start: {type(e).__name__}: {str(e)[:200]}")
     st.stop()
 
-if "n_asked" not in st.session_state:
+if "lib" not in st.session_state:
+    st.session_state.lib = base.copy()      # uploads are added to this session only
+    st.session_state.added = set()
     st.session_state.n_asked = 0
+    st.session_state.selected = base.names()
+    st.session_state.last = None
+lib = st.session_state.lib
+
+
+def spend():
+    if st.session_state.n_asked >= MAX_QUESTIONS:
+        st.warning(f"Demo limit of {MAX_QUESTIONS} Gemini calls per session reached. "
+                   "Refresh the page to start again.")
+        return False
+    st.session_state.n_asked += 1
+    return True
+
+
+def add_upload(f, translate):
+    import pymupdf
+
+    key = (f.name, f.size)
+    if key in st.session_state.added:
+        return
+    if f.size > MAX_UPLOAD_MB * 1024 * 1024:
+        st.sidebar.error(f"{f.name} is larger than {MAX_UPLOAD_MB} MB.")
+        return
+    if len(st.session_state.added) >= MAX_UPLOADS:
+        st.sidebar.error(f"You can add up to {MAX_UPLOADS} PDFs per session.")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "upload.pdf")
+        with open(path, "wb") as out:
+            out.write(f.getbuffer())
+        try:
+            pages = len(pymupdf.open(path))
+        except Exception:
+            st.sidebar.error(f"{f.name} could not be opened as a PDF.")
+            return
+        if pages > MAX_PAGES:
+            st.sidebar.error(f"{f.name} has {pages} pages; the demo limit is {MAX_PAGES}.")
+            return
+        name = f.name
+        while name in lib.docs:
+            name = name[:-4] + " (upload).pdf"
+        with st.sidebar.status(f"Indexing {f.name}...") as status:
+            chunks, sections, emb, meta = query.build_doc(
+                path, name=name, translate=ask.translate_hindi if translate else None,
+                log=status.write)
+            if not chunks:
+                status.update(label=f"No text found in {f.name}", state="error")
+                return
+            lib.add(name, chunks, sections, emb, meta)
+            st.session_state.selected = st.session_state.selected + [name]
+            note = f", OCR on {len(meta['ocr_pages'])} pages" if meta["ocr_pages"] else ""
+            status.update(label=f"Added {name} ({pages} pages{note})", state="complete")
+    st.session_state.added.add(key)
+
+
+with st.sidebar:
+    st.header("Documents")
+    uploads = st.file_uploader("Add tender PDFs (stay in this session only)", type="pdf",
+                               accept_multiple_files=True)
+    translate = st.checkbox("Translate Hindi scanned pages to English (uses Gemini)")
+    for f in uploads or []:
+        add_upload(f, translate)
+    selected = st.multiselect("Search in", lib.names(), key="selected")
+
+    st.header("About")
+    st.write(
+        "Question answering over public government tender documents. Hybrid retrieval "
+        "(BM25 + embeddings), a reranker, and Gemini, which must cite the page. Scanned pages "
+        "are read with OCR (English and Hindi)."
+    )
+    st.write("Evaluated on a hand-written question set; see the README for results and limitations.")
+    st.write("Code: github.com/Milind2805/BidSense")
+    st.caption("Free demo: the first load can take a minute, and the Gemini free tier can be busy.")
+
+st.title("📄 BidSense")
+st.caption("Ask about the tender documents. Answers can be wrong: always check the cited page.")
+
+if len(selected) == 1:
+    doc = selected[0]
+    known = lib.docs[doc].get("facts")
+    with st.expander(f"Key facts: {doc}", expanded=bool(known)):
+        if known:
+            st.table([{"Field": k, "Value": v["value"],
+                       "Page": v.get("page"), "Check": "⚠️" if v.get("check") else ""}
+                      for k, v in known.items()])
+        elif st.button("Extract key facts (1 Gemini call)") and spend():
+            with st.spinner("Reading the tender..."):
+                try:
+                    lib.docs[doc]["facts"] = facts.extract(lib, doc)
+                    st.rerun()
+                except Exception as e:
+                    st.session_state.n_asked -= 1
+                    st.error(f"Could not extract the facts right now: {str(e)[:200]}")
 
 question = None
-cols = st.columns(len(EXAMPLES))
-for col, ex in zip(cols, EXAMPLES):
-    if col.button(ex, use_container_width=True):
-        question = ex
+if EXAMPLE_DOC in selected:
+    cols = st.columns(len(EXAMPLES))
+    for col, ex in zip(cols, EXAMPLES):
+        if col.button(ex, use_container_width=True):
+            question = ex
 typed = st.chat_input("Ask a question about the tender")
 if typed:
     question = typed
 
 if question:
-    if st.session_state.n_asked >= MAX_QUESTIONS:
-        st.warning(f"Demo limit of {MAX_QUESTIONS} questions per session reached. Refresh the page to start again.")
-    else:
-        st.session_state.n_asked += 1
-        st.markdown(f"**Q:** {question}")
-        with st.spinner("Searching the tender..."):
-            try:
-                text, hits = ask.answer(question)
-            except Exception as e:  # e.g. Gemini free-tier rate limit or a retired model name
-                st.session_state.n_asked -= 1
-                st.error("Could not get an answer right now (the free Gemini quota may be busy). "
-                         "Wait about 15 seconds and try again.")
-                st.caption(f"Technical detail: {str(e)[:300]}")
-                st.stop()
-        st.markdown(text)
+    if not selected:
+        st.warning("Choose at least one document in the sidebar.")
+        st.stop()
+    cached = ask.cache_key(lib, question, selected) in ask.cache()
+    if not cached and not spend():
+        st.stop()
+    with st.spinner("Searching the tender..."):
+        try:
+            st.session_state.last = (question, ask.answer(question, docs=selected, lib=lib))
+        except Exception as e:  # e.g. Gemini free-tier rate limit or a retired model name
+            st.session_state.n_asked -= 1
+            st.markdown(f"**Q:** {question}")
+            st.error("Could not get an answer right now (the free Gemini quota may be busy). "
+                     "Wait about 15 seconds and try again.")
+            st.caption(f"Technical detail: {str(e)[:300]}")
+            st.stop()
 
-        seen, shown = set(), []
-        for h in hits:
-            if h["idx"] not in seen:
-                seen.add(h["idx"])
-                shown.append(h)
-        with st.expander(f"Retrieved passages ({len(shown)})"):
-            for h in shown:
-                st.markdown(f"**{h['source']} p.{h['page']}**")
-                st.text(h["text"][:600])
-        st.caption(f"Questions used this session: {st.session_state.n_asked}/{MAX_QUESTIONS}")
+if st.session_state.last:
+    question, result = st.session_state.last
+    st.markdown(f"**Q:** {question}")
+    st.markdown(result.text)
+    for w in result.warnings:
+        st.warning(w)
+    with st.expander(f"Excerpts sent to Gemini ({len(result.blocks)})"):
+        for b in result.blocks:
+            st.markdown(f"**{ask.label(b)}** {b.get('title', '')}")
+            st.text(b["text"][:1200])
+    info = "cached answer" if result.cached else (
+        f"{result.llm_calls} Gemini call{'s' if result.llm_calls != 1 else ''}, {result.seconds}s")
+    st.caption(f"{info} · Gemini calls used this session: {st.session_state.n_asked}/{MAX_QUESTIONS}")

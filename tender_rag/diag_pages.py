@@ -1,5 +1,5 @@
 """
-Diagnose why retrieval misses: are the gold pages in chunks.json, and does the answer text sit on them?
+Diagnose why retrieval misses: are the gold pages in the index, and does the answer text sit on them?
 
     python diag_pages.py                      # check every answerable question
     python diag_pages.py --find 180 "pre-bid" # also list which pages contain these terms
@@ -18,8 +18,9 @@ ap.add_argument("--find", nargs="*", default=[])
 ap.add_argument("--page-offset", type=int, default=0)
 args = ap.parse_args()
 
-chunks = json.load(open("chunks.json", encoding="utf-8"))
-items = json.load(open("eval.json", encoding="utf-8"))
+stem = args.doc.rsplit(".", 1)[0]
+chunks = json.load(open(f"indexes/{stem}/chunks.json", encoding="utf-8"))
+items = [q for q in json.load(open("eval.json", encoding="utf-8")) if q.get("doc") == args.doc]
 
 page_text = defaultdict(list)
 for c in chunks:
@@ -32,7 +33,7 @@ print("chunks per page:", {p: len(page_text[p]) for p in pages})
 
 blob = {p: norm(" ".join(t)) for p, t in page_text.items()}
 
-print("\n=== Gold pages vs. chunks.json ===")
+print("\n=== Gold pages vs. the index ===")
 for q in items:
     if not q["answerable"]:
         continue
@@ -43,7 +44,7 @@ for q in items:
     anywhere = {n: [p for p in pages if n in blob[p]] for n in ns}
     print(f"\n{q['id']} [{q['type']}] gold={gp}")
     if no_text:
-        print(f"  pages with NO text in chunks.json: {no_text}  <- likely scanned, needs OCR")
+        print(f"  pages with NO text in the index: {no_text}  <- likely scanned, needs OCR")
     if ns:
         print(f"  needles on gold pages: {len(on_gold)}/{len(ns)}")
         for n, ps in anywhere.items():

@@ -1,7 +1,8 @@
 """
 End-to-end check: run every question in eval.json through ask.answer() and score the answers.
 
-    python eval_answers.py                 # uses the index chosen by RAG_INDEX (default _500ft)
+    python eval_answers.py                 # every question
+    python eval_answers.py --split test    # only the held-out questions
     python eval_answers.py --sleep 8       # wait longer between calls if Gemini rate-limits you
 
 Automatic status per question:
@@ -11,6 +12,7 @@ Automatic status per question:
     WRONG  refused an answerable question, answered an unanswerable one, no gold item found,
            or the answer contains a number known to be wrong (BAD_NUMBERS below)
 The automatic check is approximate. Read the CHECK rows, and skim the OK rows too.
+Also logs Gemini calls, seconds and citation/number warnings per question.
 Writes answers_report.csv.
 """
 import argparse
@@ -34,24 +36,31 @@ SOFT_NEGATIVE = [norm(p) for p in (
 def call(q, doc, tries=3, wait=15):
     for attempt in range(tries):
         try:
-            return ask.answer(q, doc)
+            return ask.answer(q, docs=[doc] if doc else None, use_cache=False)
         except Exception as e:                      # rate limit or network error
             print(f"   (error: {str(e)[:80]}; retrying in {wait}s)")
             time.sleep(wait)
-    return "ERROR: no answer", []
+    return ask.Answer("ERROR: no answer", [])
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sleep", type=float, default=5.0, help="seconds between Gemini calls")
+    ap.add_argument("--sleep", type=float, default=5.0, help="seconds between questions")
+    ap.add_argument("--split", choices=["dev", "test"])
     args = ap.parse_args()
 
+    lib = ask.default_library()
     items = json.loads(Path("eval.json").read_text(encoding="utf-8"))
-    rows, counts = [], {"OK": 0, "CHECK": 0, "WRONG": 0}
-    print(f"index='{ask._INDEX}' mode={ask.MODE} top_k={ask.TOP_K} neighbors={ask.NEIGHBORS} multiq={ask.MULTIQ}\n")
+    items = [q for q in items if q.get("doc") in lib.docs]
+    if args.split:
+        items = [q for q in items if q.get("split") == args.split]
+    rows = []
+    print(f"docs={lib.names()} mode={ask.MODE} top_k={ask.TOP_K} keep={ask.KEEP} "
+          f"reranker={ask.query.RERANK_MODEL} rewrite_below={ask.REWRITE_BELOW}\n")
 
     for q in items:
-        text, hits = call(q["question"], q.get("doc"))
+        res = call(q["question"], q.get("doc"))
+        text = res.text
         a = norm(text)
         refused = a.startswith(REFUSAL)
         ns = needles(q)
@@ -74,19 +83,31 @@ def main():
         else:
             status = "CHECK"
 
-        counts[status] += 1
-        pages = sorted({h["page"] for h in hits})
-        print(f"{q['id']} {status:<5} found {found}/{len(ns)} pages={pages}")
+        pages = sorted({p for b in res.blocks for p in b["pages"]} or {h["page"] for h in res.hits})
+        print(f"{q['id']} {status:<5} found {found}/{len(ns)} calls={res.llm_calls} "
+              f"{res.seconds}s pages={pages}")
         print("    " + text.replace("\n", " ")[:160])
+        for w in res.warnings:
+            print("    warning: " + w[:150])
         rows.append({
-            "id": q["id"], "status": status, "question": q["question"],
-            "needles_found": f"{found}/{len(ns)}", "answer": text,
+            "id": q["id"], "split": q.get("split", ""), "doc": q.get("doc"), "status": status,
+            "question": q["question"], "needles_found": f"{found}/{len(ns)}", "answer": text,
             "gold_answer": q.get("gold_answer"), "retrieved_pages": pages,
+            "llm_calls": res.llm_calls, "seconds": res.seconds, "rewrote": res.rewrote,
+            "confidence": round(res.confidence, 3), "warnings": " | ".join(res.warnings),
         })
         time.sleep(args.sleep)
 
-    n = len(items)
-    print(f"\nOK {counts['OK']}/{n} | CHECK {counts['CHECK']}/{n} | WRONG {counts['WRONG']}/{n}")
+    for split in sorted({r["split"] for r in rows}):
+        part = [r for r in rows if r["split"] == split]
+        c = {s: sum(r["status"] == s for r in part) for s in ("OK", "CHECK", "WRONG")}
+        print(f"\n[{split or 'all'}] OK {c['OK']}/{len(part)} | CHECK {c['CHECK']}/{len(part)} | "
+              f"WRONG {c['WRONG']}/{len(part)}")
+    calls = sum(r["llm_calls"] for r in rows)
+    secs = sum(r["seconds"] for r in rows)
+    print(f"\nGemini calls: {calls} for {len(rows)} questions ({calls / len(rows):.2f} per question), "
+          f"avg {secs / len(rows):.1f}s per question, "
+          f"{sum(bool(r['warnings']) for r in rows)} answers with warnings")
     with open("answers_report.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()

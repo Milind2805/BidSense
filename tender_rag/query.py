@@ -1,49 +1,79 @@
 # query.py
-# Retrieval with three modes: "dense" (embeddings), "bm25" (keywords), "hybrid" (both, fused).
-# Which index is used is set by the RAG_TAG environment variable ("" -> chunks.json /
-# embeddings.npy, "_500" -> chunks_500.json / embeddings_500.npy).
+# The document library and retrieval: BM25, dense embeddings, hybrid fusion and reranking.
+#
+#   python query.py                   # ask retrieval-only questions in the terminal
+import hashlib
 import json
 import math
 import os
 import re
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import numpy as np
 
-TAG = os.environ.get("RAG_TAG", "")
+HERE = Path(__file__).resolve().parent
+DATA_DIR = HERE / "data"
+INDEX_DIR = HERE / "indexes"
+INDEX_VERSION = 2            # bump when ingest.py changes how chunks are made
+
+EMBED_MODEL = "BAAI/bge-small-en-v1.5"
 PREFIX = "Represent this sentence for searching relevant passages: "
+RERANK_MODEL = os.environ.get("RAG_RERANKER", "cross-encoder/ms-marco-MiniLM-L-6-v2")
 
-# files are looked up next to this script, so it works whatever the working directory is
-_HERE = os.path.dirname(os.path.abspath(__file__))
-chunks = json.load(open(os.path.join(_HERE, f"chunks{TAG}.json"), encoding="utf-8"))
-_basenames = np.array([os.path.basename(str(c["source"])).lower() for c in chunks])
-
-# ---------------------------------------------------------------- dense (lazy load)
-_model = None
-_emb = None
+_embedder = None
+_reranker = None
 
 
-def _dense_scores(question):
-    global _model, _emb
-    if _model is None:
+def embedder():
+    global _embedder
+    if _embedder is None:
         from sentence_transformers import SentenceTransformer
-        _model = SentenceTransformer("BAAI/bge-small-en-v1.5")
-        _emb = np.load(os.path.join(_HERE, f"embeddings{TAG}.npy"))
-    qv = _model.encode([PREFIX + question], normalize_embeddings=True)[0]
-    return _emb @ qv
+        _embedder = SentenceTransformer(EMBED_MODEL)
+    return _embedder
 
 
-# ---------------------------------------------------------------- BM25 (no extra packages)
-_STOP = {"the", "a", "an", "of", "and", "or", "to", "in", "for", "is", "are", "be", "by", "on",
-         "at", "as", "with", "what", "which", "that", "this", "shall", "if", "it", "from", "any",
-         "does", "do", "how", "who", "when", "where"}
+def embed(texts, query=False):
+    if query:
+        texts = [PREFIX + t for t in texts]
+    return embedder().encode(texts, batch_size=32, normalize_embeddings=True).astype(np.float32)
+
+
+def reranker():
+    global _reranker
+    if _reranker is None:
+        from sentence_transformers import CrossEncoder
+        _reranker = CrossEncoder(RERANK_MODEL)
+    return _reranker
+
+
+def rerank(question, hits):
+    """Score each hit against the question with a cross-encoder (0..1, higher is better)."""
+    if not hits:
+        return hits
+    if RERANK_MODEL.lower() == "none":
+        for h in hits:
+            h["rerank"] = h["score"]
+        return sorted(hits, key=lambda h: h["rerank"], reverse=True)
+    raw = np.asarray(reranker().predict([(question, h["text"]) for h in hits]), dtype=float)
+    if raw.min() < 0 or raw.max() > 1:
+        raw = 1 / (1 + np.exp(-raw))
+    for h, s in zip(hits, raw):
+        h["rerank"] = float(s)
+    return sorted(hits, key=lambda h: h["rerank"], reverse=True)
+
+
+# ---------------------------------------------------------------- BM25
+STOP = {"the", "a", "an", "of", "and", "or", "to", "in", "for", "is", "are", "be", "by", "on",
+        "at", "as", "with", "what", "which", "that", "this", "shall", "if", "it", "from", "any",
+        "does", "do", "how", "who", "when", "where"}
 
 
 def tokenize(text):
     text = re.sub(r"(?<=\d),(?=\d)", "", text.lower())        # 4,31,005 -> 431005
     out = []
-    for t in re.findall(r"[a-z0-9]+(?:\.[0-9]+)*", text):
-        if t in _STOP:
+    for t in re.findall(r"[a-z0-9]+(?:\.[0-9]+)*|[\u0900-\u097f]+", text):
+        if t in STOP:
             continue
         out.append(t)
         if "." in t:                                           # 4310.00 also matches 4310
@@ -51,83 +81,199 @@ def tokenize(text):
     return out
 
 
-_K1, _B = 1.5, 0.75
-_inv = defaultdict(list)          # term -> [(chunk_index, term_frequency)]
-_dl = np.zeros(len(chunks))
-for _i, _c in enumerate(chunks):
-    _tf = Counter(tokenize(_c["text"]))
-    _dl[_i] = sum(_tf.values())
-    for _t, _n in _tf.items():
-        _inv[_t].append((_i, _n))
-_avgdl = _dl.mean() if len(chunks) else 1.0
+def file_hash(path):
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
 
 
-def _bm25_scores(question):
-    scores = np.zeros(len(chunks))
-    n = len(chunks)
-    for t in set(tokenize(question)):
-        postings = _inv.get(t)
-        if not postings:
-            continue
-        idf = math.log(1 + (n - len(postings) + 0.5) / (len(postings) + 0.5))
-        for i, tf in postings:
-            scores[i] += idf * tf * (_K1 + 1) / (tf + _K1 * (1 - _B + _B * _dl[i] / _avgdl))
-    return scores
+# ---------------------------------------------------------------- library
+class Library:
+    """All loaded documents, searchable together or one at a time."""
+
+    def __init__(self):
+        self.docs = {}          # file name -> {"chunks", "sections", "emb", "meta", "facts"}
+        self._index()
+
+    def copy(self):
+        other = Library.__new__(Library)
+        other.docs = dict(self.docs)
+        other._index()
+        return other
+
+    def names(self):
+        return list(self.docs)
+
+    def add(self, name, chunks, sections, emb, meta, facts=None):
+        self.docs[name] = {"chunks": chunks, "sections": sections, "emb": emb,
+                           "meta": meta, "facts": facts}
+        self._index()
+
+    def _index(self):
+        self.chunks = []
+        for name, d in self.docs.items():
+            for c in d["chunks"]:
+                self.chunks.append({**c, "doc": name})
+        parts = [d["emb"] for d in self.docs.values() if len(d["chunks"])]
+        self.emb = np.vstack(parts) if parts and all(p is not None for p in parts) else None
+        self.doc_of = np.array([c["doc"] for c in self.chunks])
+        self.inv = defaultdict(list)
+        self.dl = np.zeros(len(self.chunks))
+        for i, c in enumerate(self.chunks):
+            tf = Counter(tokenize(c["text"]))
+            self.dl[i] = sum(tf.values())
+            for t, n in tf.items():
+                self.inv[t].append((i, n))
+        self.avgdl = self.dl.mean() if len(self.chunks) else 1.0
+
+    # ------------------------------------------------------------ scoring
+    def bm25(self, question, k1=1.5, b=0.75):
+        scores = np.zeros(len(self.chunks))
+        n = len(self.chunks)
+        for t in set(tokenize(question)):
+            postings = self.inv.get(t)
+            if not postings:
+                continue
+            idf = math.log(1 + (n - len(postings) + 0.5) / (len(postings) + 0.5))
+            for i, tf in postings:
+                scores[i] += idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * self.dl[i] / self.avgdl))
+        return scores
+
+    def dense(self, question):
+        if self.emb is None:
+            raise RuntimeError("embeddings are missing; run build_index.py")
+        return self.emb @ embed([question], query=True)[0]
+
+    def search(self, question, k=10, docs=None, mode="hybrid", pool=50, rrf_k=60):
+        """Top-k chunks, best first. docs: list of file names to search (None = all).
+
+        score is the dense cosine similarity (BM25 score in bm25 mode).
+        """
+        if not self.chunks:
+            return []
+        allowed = np.isin(self.doc_of, list(docs)) if docs else np.ones(len(self.chunks), bool)
+        dense = self.dense(question) if mode in ("dense", "hybrid") else None
+        bm = self.bm25(question) if mode in ("bm25", "hybrid") else None
+
+        def ranking(scores, need_positive=False):
+            s = np.where(allowed, scores, -np.inf)
+            order = np.argsort(-s)[:pool]
+            return [int(i) for i in order if np.isfinite(s[i]) and (not need_positive or s[i] > 0)]
+
+        if mode == "dense":
+            order = ranking(dense)[:k]
+            fused = {i: float(dense[i]) for i in order}
+        elif mode == "bm25":
+            order = ranking(bm, need_positive=True)[:k]
+            fused = {i: float(bm[i]) for i in order}
+        else:
+            fused = defaultdict(float)
+            for lst in (ranking(dense), ranking(bm, need_positive=True)):
+                for rank, i in enumerate(lst, start=1):
+                    fused[i] += 1.0 / (rrf_k + rank)
+            order = sorted(fused, key=fused.get, reverse=True)[:k]
+
+        return [self.hit(i, score=float(dense[i]) if dense is not None else float(bm[i]),
+                         rrf=float(fused[i])) for i in order]
+
+    def hit(self, i, **extra):
+        c = self.chunks[i]
+        return {"idx": i, "doc": c["doc"], "source": c["source"], "page": c["page"],
+                "section": c["section"], "text": c["text"], **extra}
+
+    def neighbours(self, i):
+        """The chunks just before and after chunk i in the same document."""
+        out = []
+        for j in (i - 1, i + 1):
+            if 0 <= j < len(self.chunks) and self.chunks[j]["doc"] == self.chunks[i]["doc"]:
+                out.append(self.hit(j, score=0.0))
+        return out
+
+    def section(self, h):
+        return self.docs[h["doc"]]["sections"][h["section"]]
+
+    def fingerprint(self):
+        return hashlib.sha1("|".join(sorted(
+            d["meta"].get("sha1", n) for n, d in self.docs.items())).encode()).hexdigest()[:12]
 
 
-# ---------------------------------------------------------------- search
-def search(question, k=5, doc=None, mode="hybrid", pool=50, rrf_k=60):
-    """Top-k chunks, best first: dicts with source, page, text, score, bm25, rrf.
+# ---------------------------------------------------------------- building and loading
+def build_doc(pdf_path, name=None, ocr=True, translate=None, embeddings=True, log=print):
+    """Read, chunk and embed one PDF. Returns (chunks, sections, emb, meta)."""
+    import ingest
 
-    mode: "dense" | "bm25" | "hybrid" (reciprocal rank fusion of dense and bm25 rankings).
-    score: dense cosine similarity of the chunk (BM25 raw score in bm25 mode); use it for
-           the refusal threshold.
-    doc:   optional file name; only chunks from that document are considered.
-    """
-    allowed = (_basenames == os.path.basename(doc).lower()) if doc else np.ones(len(chunks), bool)
+    chunks, sections, info = ingest.build(pdf_path, ocr=ocr, translate=translate, log=log)
+    if name:
+        for c in chunks:
+            c["source"] = name
+    emb = None
+    if embeddings and chunks:
+        log(f"embedding {len(chunks)} chunks")
+        emb = embed([c["text"] for c in chunks])
+    meta = {"version": INDEX_VERSION, "sha1": file_hash(pdf_path), "translated": bool(translate),
+            **info}
+    return chunks, sections, emb, meta
 
-    dense = _dense_scores(question) if mode in ("dense", "hybrid") else None
-    bm = _bm25_scores(question) if mode in ("bm25", "hybrid") else None
 
-    def ranking(scores, need_positive=False):
-        s = np.where(allowed, scores, -np.inf)
-        order = np.argsort(-s)[:pool]
-        return [int(i) for i in order if np.isfinite(s[i]) and (not need_positive or s[i] > 0)]
+def save_doc(folder, chunks, sections, emb, meta):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "chunks.json").write_text(json.dumps(chunks, ensure_ascii=False, indent=1), "utf-8")
+    (folder / "sections.json").write_text(json.dumps(sections, ensure_ascii=False, indent=1), "utf-8")
+    (folder / "meta.json").write_text(json.dumps(meta, indent=1), "utf-8")
+    if emb is not None:
+        np.save(folder / "embeddings.npy", emb)
+    (folder / "facts.json").unlink(missing_ok=True)       # facts belong to the old version
 
-    if mode == "dense":
-        order = ranking(dense)[:k]
-        fused = {i: float(dense[i]) for i in order}
-    elif mode == "bm25":
-        order = ranking(bm, need_positive=True)[:k]
-        fused = {i: float(bm[i]) for i in order}
-    else:
-        fused = defaultdict(float)
-        for lst in (ranking(dense), ranking(bm, need_positive=True)):
-            for rank, i in enumerate(lst, start=1):
-                fused[i] += 1.0 / (rrf_k + rank)
-        order = sorted(fused, key=fused.get, reverse=True)[:k]
 
-    return [
-        {
-            "idx": i,
-            "source": chunks[i]["source"],
-            "page": chunks[i]["page"],
-            "text": chunks[i]["text"],
-            "score": float(dense[i]) if dense is not None else float(bm[i]),
-            "bm25": float(bm[i]) if bm is not None else None,
-            "rrf": float(fused[i]),
-        }
-        for i in order
-    ]
+def load_doc(folder):
+    read = lambda f: json.loads((folder / f).read_text("utf-8"))
+    emb_file = folder / "embeddings.npy"
+    facts_file = folder / "facts.json"
+    return (read("chunks.json"), read("sections.json"),
+            np.load(emb_file) if emb_file.exists() else None, read("meta.json"),
+            read("facts.json") if facts_file.exists() else None)
+
+
+def is_current(pdf, folder, need_embeddings=True):
+    try:
+        meta = json.loads((folder / "meta.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return False
+    if need_embeddings and not (folder / "embeddings.npy").exists():
+        return False
+    return meta.get("version") == INDEX_VERSION and meta.get("sha1") == file_hash(pdf)
+
+
+def load_library(data_dir=DATA_DIR, index_dir=INDEX_DIR, build_missing=True, embeddings=True,
+                 log=print):
+    """Load every PDF in data/, building or refreshing its index when the PDF changed."""
+    lib = Library()
+    for pdf in sorted(Path(data_dir).glob("*.pdf")):
+        folder = Path(index_dir) / pdf.stem
+        if not is_current(pdf, folder, embeddings):
+            if not build_missing:
+                log(f"skipping {pdf.name}: index missing or out of date")
+                continue
+            log(f"building index for {pdf.name}")
+            save_doc(folder, *build_doc(pdf, embeddings=embeddings, log=log))
+        chunks, sections, emb, meta, facts = load_doc(folder)
+        lib.docs[pdf.name] = {"chunks": chunks, "sections": sections, "emb": emb,
+                              "meta": meta, "facts": facts}
+    lib._index()
+    return lib
 
 
 if __name__ == "__main__":
     mode = os.environ.get("RAG_MODE", "hybrid")
-    print(f"index tag='{TAG}', mode={mode}")
+    lib = load_library()
+    print(f"docs: {lib.names()} | {len(lib.chunks)} chunks | mode={mode}")
     while True:
         q = input("\nQuestion (blank to quit): ").strip()
         if not q:
             break
-        for rank, c in enumerate(search(q, 5, mode=mode), start=1):
-            print(f"\n#{rank}  score={c['score']:.3f}  {c['source']} p.{c['page']}")
+        hits = rerank(q, lib.search(q, 10, mode=mode))
+        for rank, c in enumerate(hits[:5], start=1):
+            print(f"\n#{rank}  rerank={c['rerank']:.3f}  {c['source']} p.{c['page']}")
             print(c["text"][:250].replace("\n", " "))

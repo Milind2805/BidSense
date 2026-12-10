@@ -1,65 +1,94 @@
 # ingest.py
-# Usage:
-#   python ingest.py                                  # same as before: 1000/150 -> chunks.json
-#   python ingest.py --size 500 --overlap 100 --flatten --tag _500f
-#   python ingest.py --size 500 --overlap 100 --flatten --tables --tag _500ft   # + header-aware table chunks
-#   python ingest.py --size 500 --overlap 100 --tag _500   # -> chunks_500.json
-import argparse
-import json
+# Turns one PDF into sections and chunks. Used by build_index.py and by the app for uploads.
+#
+#   python ingest.py data/TenderDocument.pdf          # print the sections and a few chunks
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import Counter
 from pathlib import Path
 
 import pymupdf
 
-DATA_DIR = Path("data")
-SKIP = {"esima12.pdf"}   # scanned; needs OCR later
+CHUNK_CHARS = 500
+OVERLAP = 100
+MIN_TEXT = 50          # a page with fewer characters than this is treated as scanned
+SMALL_SECTION = 150    # sections shorter than this are merged into the next one
+OCR_DPI = 300
 
-ap = argparse.ArgumentParser()
-ap.add_argument("--size", type=int, default=1000, help="chunk size in characters")
-ap.add_argument("--overlap", type=int, default=150)
-ap.add_argument("--tag", default="", help="suffix for output file, e.g. _500 -> chunks_500.json")
-ap.add_argument("--flatten", action="store_true",
-                help="join lines into running text (fixes tables whose labels and values are "
-                     "split across many blank lines)")
-ap.add_argument("--compact", action="store_true",
-                help="remove blank lines and trailing spaces so chunks hold more real text")
-ap.add_argument("--tables", action="store_true",
-                help="also add chunks built from detected tables, as 'Column: value | Column: value' "
-                     "rows, so numbers keep their column headers")
-args = ap.parse_args()
-CHUNK_CHARS, OVERLAP = args.size, args.overlap
+HEADING = re.compile(
+    r"^(\d{1,2}(\.\d{1,2}){0,2}\.?"                              # "9." or "4.1" on its own line
+    r"|(section|part|annexure|appendix|schedule|chapter)\b.{0,60}"  # "Section 3 - Bid Data Sheet"
+    r"|[A-H]\.\s+[A-Z][A-Za-z ,&/-]{2,50})$",                    # "C. Preparation of Bid"
+    re.IGNORECASE,
+)
 
 
-def clean(text):
-    if args.compact:
-        text = re.sub(r"[ \t]*\n\s*", "\n", text)      # drop blank lines, trim line ends
-    text = re.sub(r"[ \t]+", " ", text)
-    if args.flatten:
-        text = re.sub(r"\s*\n\s*", " ", text)      # every line break and blank line -> one space
-        return re.sub(r" {2,}", " ", text).strip()
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
+def has_tesseract():
+    return shutil.which("tesseract") is not None
 
 
-def chunk_text(text, size=CHUNK_CHARS, overlap=OVERLAP):
-    chunks, start = [], 0
-    while start < len(text):
-        end = min(start + size, len(text))
-        if end < len(text):
-            cut = max(text.rfind(" ", start, end), text.rfind("\n", start, end))   # don't cut words in half
-            if cut > start + size // 2:
-                end = cut
-        piece = text[start:end].strip()
-        if piece:
-            chunks.append(piece)
-        if end >= len(text):
-            break
-        start = max(end - overlap, start + 1)
-    return chunks
+def ocr_langs():
+    try:
+        out = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout
+    except OSError:
+        return "eng"
+    langs = [l for l in ("eng", "hin") if l in out.split()]
+    return "+".join(langs) or "eng"
 
 
-def table_chunks(page, size=CHUNK_CHARS):
-    """Return text chunks built from the tables on a page; each row keeps its column headers."""
+def ocr_page(page, langs):
+    """OCR one page with tesseract, turning it upright first (scans are often sideways)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        small = Path(tmp) / "small.png"
+        page.get_pixmap(dpi=150).save(small)
+        osd = subprocess.run(["tesseract", str(small), "-", "--psm", "0"],
+                             capture_output=True, text=True).stdout
+        m = re.search(r"Rotate: (\d+)", osd)
+        if m and int(m.group(1)):
+            page.set_rotation((page.rotation + int(m.group(1))) % 360)
+        big = Path(tmp) / "page.png"
+        page.get_pixmap(dpi=OCR_DPI).save(big)
+        return subprocess.run(["tesseract", str(big), "-", "-l", langs, "--psm", "3"],
+                              capture_output=True, text=True).stdout
+
+
+def is_hindi(text):
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return False
+    return sum(1 for c in letters if "ऀ" <= c <= "ॿ") / len(letters) > 0.3
+
+
+def read_pages(path, ocr=True, max_ocr_pages=60, log=print):
+    """Return [{"page", "lines", "ocr", "tables"}] for every page of the PDF."""
+    doc = pymupdf.open(path)
+    langs = ocr_langs() if ocr and has_tesseract() else None
+    if ocr and not langs:
+        log("tesseract is not installed: scanned pages will be skipped")
+    pages, n_ocr = [], 0
+    for num, page in enumerate(doc, start=1):
+        text = page.get_text()
+        used_ocr = False
+        if len(text.strip()) < MIN_TEXT and langs and n_ocr < max_ocr_pages:
+            log(f"OCR page {num} ({langs})")
+            text = ocr_page(page, langs)
+            used_ocr = True
+            n_ocr += 1
+        lines = [re.sub(r"\s+", " ", l).strip() for l in text.splitlines()]
+        pages.append({
+            "page": num,
+            "lines": [l for l in lines if l],
+            "ocr": used_ocr,
+            "tables": [] if used_ocr else table_rows(page),
+        })
+    return pages
+
+
+def table_rows(page):
+    """Rows of each table on the page, with column headers attached to the values."""
     out = []
     try:
         found = page.find_tables()
@@ -73,14 +102,12 @@ def table_chunks(page, size=CHUNK_CHARS):
         ncols = max(len(r) for r in rows)
         lines = []
         if ncols <= 3:
-            # Form-style table (label | : | value): the first row is NOT a header, so keep
-            # every row as plain "label : value" text instead of attaching a wrong header.
+            # label | : | value forms: the first row is not a header
             for r in rows:
                 line = " ".join(c for c in r if c)
                 if line:
                     lines.append(line)
         else:
-            # Data table: the first row holds the column headers; label every cell with it.
             header = rows[0]
             for r in rows[1:]:
                 pairs = []
@@ -91,45 +118,158 @@ def table_chunks(page, size=CHUNK_CHARS):
                     pairs.append(f"{label}: {cell}" if label else cell)
                 if pairs:
                     lines.append(" | ".join(pairs))
-        buf = ""
-        for line in lines:
-            if buf and len(buf) + len(line) > size:
-                out.append(buf)
-                buf = ""
-            buf = f"{buf} || {line}" if buf else line
-        if buf:
-            out.append(buf)
+        out.append(lines)
     return out
 
 
-chunks = []
-for pdf in sorted(DATA_DIR.glob("*.pdf")):
-    if pdf.name in SKIP:
-        continue
-    doc = pymupdf.open(pdf)
-    for page_num, page in enumerate(doc, start=1):
-        text = clean(page.get_text())
-        for i, piece in enumerate(chunk_text(text)):
+def furniture(pages):
+    """Running headers and footers: lines that repeat at the top or bottom of several pages."""
+    if len(pages) < 5:
+        return set()
+    seen = Counter()
+    for p in pages:
+        edge = p["lines"][:3] + p["lines"][-3:]
+        seen.update({key(l) for l in edge if sum(c.isalpha() for c in l) >= 4})
+    return {l for l, n in seen.items() if n >= 3}
+
+
+def key(line):
+    return re.sub(r"\d+", "#", line.lower())
+
+
+def split_sections(pages):
+    """Group the document's lines into sections that start at clause headings.
+
+    Returns (sections, where) with where[(page, line_number)] = section number.
+    """
+    skip = furniture(pages)
+    sections, where = [], {}
+    cur = {"title": "", "parts": []}      # parts: [(page, text)]
+
+    def size(sec):
+        return sum(len(t) for _, t in sec["parts"])
+
+    for p in pages:
+        lines = p["lines"]
+        for i, line in enumerate(lines):
+            if key(line) in skip:
+                where[(p["page"], i)] = len(sections)
+                continue
+            if HEADING.match(line) and size(cur) >= SMALL_SECTION:
+                sections.append(cur)
+                title = line
+                nxt = lines[i + 1] if i + 1 < len(lines) else ""
+                if re.fullmatch(r"[\d.]+", line) and 0 < len(nxt) < 80:
+                    title = f"{line} {nxt}"
+                cur = {"title": title, "parts": []}
+            cur["parts"].append((p["page"], line))
+            where[(p["page"], i)] = len(sections)
+    if cur["parts"]:
+        sections.append(cur)
+    return sections, where
+
+
+def chunk_text(text, size=CHUNK_CHARS, overlap=OVERLAP):
+    """Split text into pieces of about `size` characters. Returns [(start, piece)]."""
+    out, start = [], 0
+    while start < len(text):
+        end = min(start + size, len(text))
+        if end < len(text):
+            cut = text.rfind(" ", start, end)
+            if cut > start + size // 2:
+                end = cut
+        piece = text[start:end].strip()
+        if piece:
+            out.append((start, piece))
+        if end >= len(text):
+            break
+        start = max(end - overlap, start + 1)
+    return out
+
+
+def build(path, ocr=True, translate=None, log=print):
+    """Chunks and sections for one PDF.
+
+    translate: optional function(text) -> English text, used for Hindi pages.
+    """
+    source = Path(path).name
+    stem = Path(path).stem
+    pages = read_pages(path, ocr=ocr, log=log)
+
+    if translate:
+        for p in pages:
+            text = " ".join(p["lines"])
+            if is_hindi(text):
+                log(f"translating page {p['page']}")
+                try:
+                    english = translate(text)
+                except Exception as e:
+                    log(f"translation failed on page {p['page']}: {str(e)[:80]}")
+                    continue
+                p["lines"] = p["lines"] + ["[ENGLISH TRANSLATION]"] + english.splitlines()
+
+    groups, where = split_sections(pages)
+    sections = []
+    for sec in groups:
+        text, starts, pages_at = "", [], []
+        for page, line in sec["parts"]:
+            starts.append(len(text))
+            pages_at.append(page)
+            text += line + " "
+        page_at = [[st, pg] for j, (st, pg) in enumerate(zip(starts, pages_at))
+                   if j == 0 or pg != pages_at[j - 1]]
+        sections.append({"title": sec["title"], "pages": sorted(set(pages_at)),
+                         "page_at": page_at, "text": text.strip()})
+
+    # Search chunks are cut from each page's running text (this scored best in the eval);
+    # each one remembers the clause it starts in, so the whole clause can be sent to Gemini.
+    chunks = []
+    for p in pages:
+        text, line_at = "", []
+        for i, line in enumerate(p["lines"]):
+            line_at.append(len(text))
+            text += line + " "
+        text = text.strip()
+        for i, (pos, piece) in enumerate(chunk_text(text)):
+            line = max(j for j, st in enumerate(line_at) if st <= pos)
             chunks.append({
-                "id": f"{pdf.stem}_p{page_num}_c{i}",
-                "source": pdf.name,
-                "page": page_num,
+                "id": f"{stem}_p{p['page']}_c{i}",
+                "source": source,
+                "page": p["page"],
+                "section": where.get((p["page"], line), 0),
                 "text": piece,
             })
-        if args.tables:
-            for i, piece in enumerate(table_chunks(page)):
+        section = where.get((p["page"], 0), 0)
+        for t_num, rows in enumerate(p["tables"]):
+            buf, parts = "", []
+            for row in rows:
+                if buf and len(buf) + len(row) > CHUNK_CHARS:
+                    parts.append(buf)
+                    buf = ""
+                buf = f"{buf} || {row}" if buf else row
+            if buf:
+                parts.append(buf)
+            for i, piece in enumerate(parts):
                 chunks.append({
-                    "id": f"{pdf.stem}_p{page_num}_t{i}",
-                    "source": pdf.name,
-                    "page": page_num,
+                    "id": f"{stem}_p{p['page']}_t{t_num}_{i}",
+                    "source": source,
+                    "page": p["page"],
+                    "section": section,
                     "text": "[TABLE] " + piece,
                 })
 
-out = f"chunks{args.tag}.json"
-with open(out, "w", encoding="utf-8") as f:
-    json.dump(chunks, f, ensure_ascii=False, indent=1)
+    info = {
+        "pages": len(pages),
+        "ocr_pages": [p["page"] for p in pages if p["ocr"]],
+        "empty_pages": [p["page"] for p in pages if not p["lines"]],
+    }
+    return chunks, sections, info
 
-print(f"Saved {len(chunks)} chunks to {out} (size={CHUNK_CHARS}, overlap={OVERLAP})")
-for c in chunks[:3] + chunks[200:202]:
-    print("\n---", c["id"], "---")
-    print(c["text"][:300])
+
+if __name__ == "__main__":
+    pdf = sys.argv[1] if len(sys.argv) > 1 else "data/TenderDocument.pdf"
+    chunks, sections, info = build(pdf)
+    print(f"{pdf}: {info['pages']} pages, {len(sections)} sections, {len(chunks)} chunks, "
+          f"OCR pages {info['ocr_pages']}")
+    for s in sections[:40]:
+        print(f"  p{s['pages'][0]:>3}  {len(s['text']):>5} chars  {s['title'][:70]}")
