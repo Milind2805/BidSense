@@ -127,7 +127,7 @@ with st.sidebar:
     st.caption("Free demo: the first load can take a minute, and the Gemini free tier can be busy.")
 
 st.markdown(
-    '<div class="sheet-head"><span>SHEET 01</span><span>TENDER Q&amp;A</span>'
+    '<div class="sheet-head"><span>TENDER Q&amp;A</span>'
     '<span>CHECK EVERY CITED PAGE</span></div>'
     '<h1 class="sheet-title">BidSense</h1>'
     '<p class="sheet-sub">Ask a question about a construction tender and get the answer '
