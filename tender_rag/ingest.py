@@ -27,6 +27,15 @@ HEADING = re.compile(
 )
 
 
+# Old Hindi fonts (Kruti Dev and similar) store Hindi as Latin letters mixed with symbols,
+# like  dk;kZy; uxj ifj"kn.  Real English almost never has these symbols inside a word.
+LEGACY = re.compile(r"[A-Za-z][;\"<>{}\[\]@~^|\\\u00d8\u00c1\u00d1\u00bc\u00bd\u00b4\u00bf\u00a6]+[A-Za-z]")
+
+
+def looks_legacy_hindi(text):
+    return len(LEGACY.findall(text)) >= 15
+
+
 def has_tesseract():
     return shutil.which("tesseract") is not None
 
@@ -73,8 +82,10 @@ def read_pages(path, ocr=True, max_ocr_pages=60, log=print):
     for num, page in enumerate(doc, start=1):
         text = page.get_text()
         used_ocr = False
-        if len(text.strip()) < MIN_TEXT and langs and n_ocr < max_ocr_pages:
-            log(f"OCR page {num} ({langs})")
+        scanned = len(text.strip()) < MIN_TEXT
+        legacy = not scanned and looks_legacy_hindi(text)
+        if (scanned or legacy) and langs and n_ocr < max_ocr_pages:
+            log(f"OCR page {num} ({langs})" + (" - old Hindi font, text layer is unreadable" if legacy else ""))
             text = ocr_page(page, langs)
             used_ocr = True
             n_ocr += 1
