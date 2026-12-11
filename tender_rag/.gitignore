@@ -2,3 +2,5 @@
 __pycache__/
 *.pyc
 .streamlit/secrets.toml
+cache/
+eval_results_*.json
