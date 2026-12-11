@@ -17,6 +17,7 @@ OVERLAP = 100
 MIN_TEXT = 50          # a page with fewer characters than this is treated as scanned
 SMALL_SECTION = 150    # sections shorter than this are merged into the next one
 OCR_DPI = 300
+UTF8 = {"encoding": "utf-8", "errors": "replace"}   # Tesseract prints UTF-8; Windows would guess cp1252
 
 HEADING = re.compile(
     r"^(\d{1,2}(\.\d{1,2}){0,2}\.?"                              # "9." or "4.1" on its own line
@@ -32,7 +33,7 @@ def has_tesseract():
 
 def ocr_langs():
     try:
-        out = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout
+        out = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, **UTF8).stdout
     except OSError:
         return "eng"
     langs = [l for l in ("eng", "hin") if l in out.split()]
@@ -45,14 +46,14 @@ def ocr_page(page, langs):
         small = Path(tmp) / "small.png"
         page.get_pixmap(dpi=150).save(small)
         osd = subprocess.run(["tesseract", str(small), "-", "--psm", "0"],
-                             capture_output=True, text=True).stdout
+                             capture_output=True, text=True, **UTF8).stdout
         m = re.search(r"Rotate: (\d+)", osd)
         if m and int(m.group(1)):
             page.set_rotation((page.rotation + int(m.group(1))) % 360)
         big = Path(tmp) / "page.png"
         page.get_pixmap(dpi=OCR_DPI).save(big)
         return subprocess.run(["tesseract", str(big), "-", "-l", langs, "--psm", "3"],
-                              capture_output=True, text=True).stdout
+                              capture_output=True, text=True, **UTF8).stdout
 
 
 def is_hindi(text):
