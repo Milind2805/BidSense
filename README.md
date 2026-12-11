@@ -81,8 +81,8 @@ python eval_answers.py --split test
 ## Limitations (read before trusting the numbers)
 
 - **Small question set.** 35 questions is still small; the dev score is optimistic because settings were picked on it.
-- **Hindi.** The embedding model and reranker are English-only. Hindi OCR text is found mostly through numbers and the "Translate" option; without translation, Hindi pages rank poorly and the early refusal check is skipped for them. OCR on handwritten estimate pages is mostly noise.
-- **Legacy Hindi fonts.** `Tendernotice_1.pdf` is typed in a Kruti Dev-style font, so its Hindi text extracts as Latin gibberish. Only its English parts (tender ID, dates, amounts) are usable. It also states that rates are valid for 120 days from opening, while `TenderDocument.pdf` says 180 days.
+- **Hindi.** The embedding model and reranker are English-only, so English questions cannot find Hindi text. Build the index with `python build_index.py --translate --force` (one Gemini call per Hindi page) so each Hindi page also carries an English translation; without it, Hindi pages rank poorly and the early refusal check is skipped for them. Translations are machine-made: check amounts against the cited page. OCR on handwritten estimate pages is mostly noise.
+- **Legacy Hindi fonts.** `Tendernotice_1.pdf` is typed in a Kruti Dev-style font, so its text layer extracts as Latin gibberish. The indexer detects such pages and reads them with OCR instead. It also states that rates are valid for 120 days from opening, while `TenderDocument.pdf` says 180 days.
 - **Cross-references.** Tenders often say "as specified in the Bid Data Sheet", so the answer lives on a different page from the clause that asks the question.
 - **Conflicting values.** The tender states two different EMD amounts on different pages (p.4 and p.16); the system should show both with citations, not pick one.
 - **Auto-scoring** is keyword-based, so CHECK rows were read by hand.
@@ -93,6 +93,7 @@ python eval_answers.py --split test
 cd tender_rag
 pip install -r requirements.txt     # also install Tesseract for OCR (packages.txt on Linux)
 python build_index.py               # index every PDF in data/ (first run downloads the models)
+python build_index.py --translate --force   # same, plus English translations of Hindi pages (needs GEMINI_API_KEY)
 export GEMINI_API_KEY=...           # PowerShell: $env:GEMINI_API_KEY="..."
 python facts.py                     # optional: key facts for each tender
 python ask.py                       # ask questions in the terminal
@@ -109,6 +110,5 @@ Python · PyMuPDF · Tesseract OCR · sentence-transformers (bge-small embedding
 
 ## What I'd do next
 
-- Convert Kruti Dev text to Unicode so legacy-font notices become readable
 - Resolve "see Bid Data Sheet" cross-references explicitly
 - A multilingual embedding model for Hindi tenders
