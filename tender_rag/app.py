@@ -1,9 +1,18 @@
+import html
 import os
 import tempfile
 
 import streamlit as st
 
-st.set_page_config(page_title="BidSense", page_icon="📄")
+from pathlib import Path
+
+st.set_page_config(page_title="BidSense", page_icon="📐")
+
+try:
+    st.markdown(f"<style>{(Path(__file__).parent / 'style.css').read_text('utf-8')}</style>",
+                unsafe_allow_html=True)
+except OSError:
+    pass   # the app works without the stylesheet
 
 try:
     if "GEMINI_API_KEY" in st.secrets:
@@ -15,12 +24,6 @@ MAX_QUESTIONS = 10   # Gemini calls per browser session, to protect the shared f
 MAX_UPLOAD_MB = 20
 MAX_PAGES = 150
 MAX_UPLOADS = 3
-EXAMPLE_DOC = "TenderDocument.pdf"
-EXAMPLES = [
-    "How long must the bid remain valid after the bid submission closing date?",
-    "What is the period of validity of the submitted tender proposal?",
-    "What is the amount of earnest money deposit (EMD)?",
-]
 
 
 @st.cache_resource(show_spinner="Loading the search index (first run can take a few minutes)...")
@@ -123,8 +126,14 @@ with st.sidebar:
     st.write("Code: github.com/Milind2805/BidSense")
     st.caption("Free demo: the first load can take a minute, and the Gemini free tier can be busy.")
 
-st.title("📄 BidSense")
-st.caption("Ask about the tender documents. Answers can be wrong: always check the cited page.")
+st.markdown(
+    '<div class="sheet-head"><span>SHEET 01</span><span>TENDER Q&amp;A</span>'
+    '<span>CHECK EVERY CITED PAGE</span></div>'
+    '<h1 class="sheet-title">BidSense</h1>'
+    '<p class="sheet-sub">Ask a question about a construction tender and get the answer '
+    'with the page it came from.</p>',
+    unsafe_allow_html=True,
+)
 
 if len(selected) == 1:
     doc = selected[0]
@@ -143,15 +152,7 @@ if len(selected) == 1:
                     st.session_state.n_asked -= 1
                     st.error(f"Could not extract the facts right now: {str(e)[:200]}")
 
-question = None
-if EXAMPLE_DOC in selected:
-    cols = st.columns(len(EXAMPLES))
-    for col, ex in zip(cols, EXAMPLES):
-        if col.button(ex, use_container_width=True):
-            question = ex
-typed = st.chat_input("Ask a question about the tender")
-if typed:
-    question = typed
+question = st.chat_input("Ask a question about the tender")
 
 if question:
     if not selected:
@@ -165,16 +166,25 @@ if question:
             st.session_state.last = (question, ask.answer(question, docs=selected, lib=lib))
         except Exception as e:  # e.g. Gemini free-tier rate limit or a retired model name
             st.session_state.n_asked -= 1
-            st.markdown(f"**Q:** {question}")
+            st.markdown(f'<div class="q"><span>Q</span>{html.escape(question)}</div>',
+                        unsafe_allow_html=True)
             st.error("Could not get an answer right now (the free Gemini quota may be busy). "
                      "Wait about 15 seconds and try again.")
             st.caption(f"Technical detail: {str(e)[:300]}")
             st.stop()
 
+if not st.session_state.last:
+    st.markdown(
+        '<div class="empty"><b>Nothing asked yet.</b> Type a question below, for example '
+        '<i>earnest money deposit</i>, <i>bid validity</i>, <i>completion period</i> or '
+        '<i>defect liability period</i>. Pick one tender in the sidebar for the most precise answers.'
+        '</div>', unsafe_allow_html=True)
+
 if st.session_state.last:
     question, result = st.session_state.last
-    st.markdown(f"**Q:** {question}")
-    st.markdown(result.text)
+    st.markdown(f'<div class="q"><span>Q</span>{html.escape(question)}</div>', unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown(result.text)
     for w in result.warnings:
         st.warning(w)
     with st.expander(f"Excerpts sent to Gemini ({len(result.blocks)})"):
