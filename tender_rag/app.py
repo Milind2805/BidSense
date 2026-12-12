@@ -6,7 +6,7 @@ import streamlit as st
 
 from pathlib import Path
 
-st.set_page_config(page_title="BidSense", page_icon="📐")
+st.set_page_config(page_title="CiteDoc", page_icon="📐")
 
 try:
     st.markdown(f"<style>{(Path(__file__).parent / 'style.css').read_text('utf-8')}</style>",
@@ -70,35 +70,46 @@ def add_upload(f, translate):
     import pymupdf
 
     key = (f.name, f.size)
+    suffix = Path(f.name).suffix.lower()
     if key in st.session_state.added:
         return
     if f.size > MAX_UPLOAD_MB * 1024 * 1024:
         st.sidebar.error(f"{f.name} is larger than {MAX_UPLOAD_MB} MB.")
         return
     if len(st.session_state.added) >= MAX_UPLOADS:
-        st.sidebar.error(f"You can add up to {MAX_UPLOADS} PDFs per session.")
+        st.sidebar.error(f"You can add up to {MAX_UPLOADS} documents per session.")
         return
     with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "upload.pdf")
+        path = os.path.join(tmp, "upload" + suffix)
         with open(path, "wb") as out:
             out.write(f.getbuffer())
-        try:
-            pages = len(pymupdf.open(path))
-        except Exception:
-            st.sidebar.error(f"{f.name} could not be opened as a PDF.")
-            return
-        if pages > MAX_PAGES:
-            st.sidebar.error(f"{f.name} has {pages} pages; the demo limit is {MAX_PAGES}.")
-            return
+        if suffix == ".pdf":
+            try:
+                pages = len(pymupdf.open(path))
+            except Exception:
+                st.sidebar.error(f"{f.name} could not be opened as a PDF.")
+                return
+            if pages > MAX_PAGES:
+                st.sidebar.error(f"{f.name} has {pages} pages; the demo limit is {MAX_PAGES}.")
+                return
         name = f.name
         while name in lib.docs:
-            name = name[:-4] + " (upload).pdf"
+            name = name[:-len(suffix)] + " (upload)" + suffix
         with st.sidebar.status(f"Indexing {f.name}...") as status:
-            chunks, sections, emb, meta = query.build_doc(
-                path, name=name, translate=ask.translate_hindi if translate else None,
-                log=status.write)
+            try:
+                chunks, sections, emb, meta = query.build_doc(
+                    path, name=name, translate=ask.translate_hindi if translate else None,
+                    log=status.write)
+            except Exception as e:
+                status.update(label=f"Could not read {f.name}: {str(e)[:120]}", state="error")
+                return
+            pages = meta["pages"]
             if not chunks:
                 status.update(label=f"No text found in {f.name}", state="error")
+                return
+            if pages > MAX_PAGES:
+                status.update(label=f"{f.name} has {pages} pages; the demo limit is {MAX_PAGES}.",
+                              state="error")
                 return
             lib.add(name, chunks, sections, emb, meta)
             st.session_state.selected = st.session_state.selected + [name]
@@ -109,8 +120,8 @@ def add_upload(f, translate):
 
 with st.sidebar:
     st.header("Documents")
-    uploads = st.file_uploader("Add tender PDFs (stay in this session only)", type="pdf",
-                               accept_multiple_files=True)
+    uploads = st.file_uploader("Add documents: PDF, Word, TXT or Markdown (this session only)",
+                               type=["pdf", "docx", "txt", "md"], accept_multiple_files=True)
     translate = st.checkbox("Translate Hindi scanned pages to English (uses Gemini)")
     for f in uploads or []:
         add_upload(f, translate)
@@ -118,19 +129,19 @@ with st.sidebar:
 
     st.header("About")
     st.write(
-        "Question answering over public government tender documents. Hybrid retrieval "
-        "(BM25 + embeddings), a reranker, and Gemini, which must cite the page. Scanned pages "
-        "are read with OCR (English and Hindi)."
+        "Ask questions about your own documents and get answers that cite the page. Hybrid "
+        "retrieval (BM25 + embeddings), a reranker, and Gemini. Scanned pages are read with "
+        "OCR (English and Hindi). The sample documents are public government tenders."
     )
     st.write("Evaluated on a hand-written question set; see the README for results and limitations.")
-    st.write("Code: github.com/Milind2805/BidSense")
+    st.write("Code: github.com/Milind2805/CiteDoc")
     st.caption("Free demo: the first load can take a minute, and the Gemini free tier can be busy.")
 
 st.markdown(
-    '<div class="sheet-head"><span>TENDER Q&amp;A</span>'
+    '<div class="sheet-head"><span>DOCUMENT Q&amp;A</span>'
     '<span>CHECK EVERY CITED PAGE</span></div>'
-    '<h1 class="sheet-title">BidSense</h1>'
-    '<p class="sheet-sub">Ask a question about a construction tender and get the answer '
+    '<h1 class="sheet-title">CiteDoc</h1>'
+    '<p class="sheet-sub">Ask a question about any document and get the answer '
     'with the page it came from.</p>',
     unsafe_allow_html=True,
 )
@@ -138,13 +149,19 @@ st.markdown(
 if len(selected) == 1:
     doc = selected[0]
     known = lib.docs[doc].get("facts")
-    with st.expander(f"Key facts: {doc}", expanded=bool(known)):
+    if known and "facts" not in known:
+        known = None                            # made by an older version: extract again
+    with st.expander(f"Overview: {doc}", expanded=bool(known)):
         if known:
-            st.table([{"Field": k, "Value": v["value"],
-                       "Page": v.get("page"), "Check": "⚠️" if v.get("check") else ""}
-                      for k, v in known.items()])
-        elif st.button("Extract key facts (1 Gemini call)") and spend():
-            with st.spinner("Reading the tender..."):
+            if known.get("type"):
+                st.markdown(f"**{known['type'].capitalize()}**")
+            if known.get("summary"):
+                st.write(known["summary"])
+            if known["facts"]:
+                st.table([{"Fact": f["label"], "Value": f["value"], "Page": f.get("page"),
+                           "Check": "⚠️" if f.get("check") else ""} for f in known["facts"]])
+        elif st.button("Summarise this document (1 Gemini call)") and spend():
+            with st.spinner("Reading the document..."):
                 try:
                     lib.docs[doc]["facts"] = facts.extract(lib, doc)
                     st.rerun()
@@ -152,7 +169,7 @@ if len(selected) == 1:
                     st.session_state.n_asked -= 1
                     st.error(f"Could not extract the facts right now: {str(e)[:200]}")
 
-question = st.chat_input("Ask a question about the tender")
+question = st.chat_input("Ask a question about your documents")
 
 if question:
     if not selected:
@@ -161,7 +178,7 @@ if question:
     cached = ask.cache_key(lib, question, selected) in ask.cache()
     if not cached and not spend():
         st.stop()
-    with st.spinner("Searching the tender..."):
+    with st.spinner("Searching the documents..."):
         try:
             st.session_state.last = (question, ask.answer(question, docs=selected, lib=lib))
         except Exception as e:  # e.g. Gemini free-tier rate limit or a retired model name
@@ -175,9 +192,10 @@ if question:
 
 if not st.session_state.last:
     st.markdown(
-        '<div class="empty"><b>Nothing asked yet.</b> Type a question below, for example '
-        '<i>earnest money deposit</i>, <i>bid validity</i>, <i>completion period</i> or '
-        '<i>defect liability period</i>. Pick one tender in the sidebar for the most precise answers.'
+        '<div class="empty"><b>Nothing asked yet.</b> Add your own document in the sidebar or '
+        'use the samples, then type a question below: a fact (<i>what is the deadline?</i>), '
+        'an explanation (<i>how is the fee calculated?</i>) or a summary of a section. '
+        'Pick one document in the sidebar for the most precise answers.'
         '</div>', unsafe_allow_html=True)
 
 if st.session_state.last:
@@ -193,4 +211,6 @@ if st.session_state.last:
             st.text(b["text"][:1200])
     info = "cached answer" if result.cached else (
         f"{result.llm_calls} Gemini call{'s' if result.llm_calls != 1 else ''}, {result.seconds}s")
+    if getattr(result, "fallback", False):
+        info += " · checked again with the stronger model"
     st.caption(f"{info} · Gemini calls used this session: {st.session_state.n_asked}/{MAX_QUESTIONS}")
