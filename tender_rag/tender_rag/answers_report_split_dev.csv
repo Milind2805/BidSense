@@ -1,0 +1,69 @@
+﻿id,split,doc,status,question,needles_found,answer,gold_answer,retrieved_pages,llm_calls,seconds,rewrote,confidence,warnings
+q01,dev,TenderDocument.pdf,OK,What is the NIT Number and Date for this work?,2/2,"Based on the provided document, the NIT Number and Date are:
+
+* **NIT Number and Date:** ""1314/30.09.2026"" [TenderDocument.pdf p.1]
+* **NIT No:** ""1314"", **Date of NIT:** ""30.09.2026"" [TenderDocument.pdf p.14]",1314/e-tendering Chhapiheda Dated 30.09.2026,"[1, 3, 5, 14, 17, 71, 72]",1,70.42,False,0.996,
+q02,dev,TenderDocument.pdf,OK,Name the issuing authority office for this tender.,1/1,"Based on the provided documents, the issuing authority office for the tender is the ""Office of the Nagar Parishad Chhapiheda (M.P.)"" [TenderDocument.pdf p.1, p.4, p.14, p.57].",Office of the Nagar Parishad Chhapiheda (M.P.),"[1, 3, 4, 14, 16, 18, 22, 57, 77]",1,4.29,False,0.337,
+q03,dev,TenderDocument.pdf,OK,What is the probable amount of contract and the stipulated period of completion for the work?,2/2,"Based on the tender documents:
+
+* **Probable Amount of Contract:** 
+  * Rs. 431005 (In Figures) / INR Four Lakh Thirty One Thousand & Five Only (In Words) [TenderDocument.pdf p.1]
+
+* **Stipulated Period of Completion:** 
+  * 03 Month (Including Rainy Season) Month [TenderDocument.pdf p.1]",Probable Amount of Contract: Rs. 431005 (INR Four Lakh Thirty One Thousand & Five Only); Completion Period: 03 Month (Including Rainy Season),"[1, 19, 28, 38, 40, 45, 47, 54, 61, 62]",1,4.17,False,0.999,
+q04,dev,TenderDocument.pdf,OK,What is the Earnest Money Deposit (EMD) amount required for this tender?,1/1,"Based on the provided documents, there are different values given for the Earnest Money Deposit (EMD) depending on the section or work:
+
+* ""Earnest Money Deposit (EMD) (In Rupees): Rs.4310.00"" [TenderDocument.pdf p.4]
+* ""Earnest Money Deposit ... Rs. 14821/-"" [TenderDocument.pdf p.16]",Rs.4310.00 / Rs. 14821/-,"[3, 4, 5, 9, 10, 16, 33]",1,2.0,False,0.989,
+q05,dev,TenderDocument.pdf,OK,What documents are required to be contained in Online Envelope A?,3/3,"Based on the provided documents, Online Envelope A is required to contain the following:
+
+1. ""Registration number or proof of application for registration and organizational details in format given in the Bid Data Sheet"" [TenderDocument.pdf p.8].
+2. ""An affidavit duly notarized"" [TenderDocument.pdf p.8].
+
+Additionally, according to the Bid Data Sheet particulars for Envelope-A, it should contain:
+- ""Registration number or proof of application for registration and organizational details as per Annexure H"" [TenderDocument.pdf p.16].
+- ""An affidavit duly notarized as per Annexure - B"" [TenderDocument.pdf p.16].
+- ""tender document pur. receipt"" [TenderDocument.pdf p.16].",i) Registration number or proof of application for registration and organizational details as per Annexure H; ii) An affidavit duly notarized as per Annexure B; iii) tender document pur. receipt,"[8, 10, 11, 16, 26, 27, 33]",1,1.53,False,0.999,
+q06,dev,TenderDocument.pdf,CHECK,What are the eligibility criteria for bidders at the time of submission of the bid?,3/4,"Based on the provided documents, at the time of submission of the Bid, the eligible bidder shall be required to:
+1. ""Submit a check list"" [TenderDocument.pdf p.4]
+2. ""Submit an affidavit"" [TenderDocument.pdf p.4]
+3. Submit ""PAN"" [TenderDocument.pdf p.4]
+4. Submit ""GSTIN"" [TenderDocument.pdf p.4]
+5. Submit ""Vendor Registration Details can be seen in the Bid Data Sheet."" [TenderDocument.pdf p.4]
+6. Have ""valid registration with the Government of Madhya Pradesh, PWD in appropriate class"" (bidders not registered with the Government of Madhya Pradesh who are eligible for registration can also submit their bids after having applied for registration with the appropriate authority) [TenderDocument.pdf p.4].","The bidder should have valid registration with the Government of Madhya Pradesh, PWD in appropriate class (or proof of application for registration) and must have valid registration at the time of signing of the Contract.","[4, 5, 6, 8, 10, 20, 22, 24, 29]",1,4.32,False,1.0,
+q07,dev,TenderDocument.pdf,CHECK,What happens if the selected bidder fails to sign the contract?,1/2,"Based on the provided documents, if the selected bidder fails to sign the contract (for whatsoever reason / within the specified period), their earnest money deposit shall be forfeited [TenderDocument.pdf p.4-5, 9-10, 12].","Failure to sign the contract by the selected bidder, for whatsoever reason, shall result in forfeiture of the earnest money deposit.","[4, 5, 7, 9, 10, 12, 13, 33, 45, 57]",1,1.45,False,0.999,
+q08,dev,TenderDocument.pdf,OK,What happens if a bidder submits more than one bid?,2/2,"No bidder shall be entitled to submit more than one bid whether jointly or severally. If he does so, all bids wherein the bidder has participated shall stand disqualified [TenderDocument.pdf p.6].","No bidder shall be entitled to submit more than one bid whether jointly or severally. If he does so, all bids wherein the bidder has participated shall stand disqualified.","[5, 6, 7, 9, 10, 11, 19, 22, 23]",1,5.14,False,0.999,
+q09,dev,TenderDocument.pdf,WRONG,Where must Envelope A be submitted in physical form and by when?,0/2,"Based on the provided document, Envelope A must be submitted in physical form as follows:
+
+* **Where:** ""in the office on or before date of physical submission"" [TenderDocument.pdf p.16] (specifically, ""Office of the Nagar Parishad Chhapiheda / Divional Office, Bhopal"" [TenderDocument.pdf p.16]).
+* **By when:** ""on or before date of physical submission"" [TenderDocument.pdf p.16].","It should reach in physical form in the Office of the Nagar Parishad Chhapiheda / Divisional Office, Bhopal on two working days after date of opening of technical bid.","[8, 9, 10, 11, 15, 16, 18, 27, 33]",1,3.6,False,0.999,
+q10,dev,TenderDocument.pdf,OK,What is the Defect Liability Period for this contract and when is the Security Deposit refunded?,3/3,"Based on the provided documents:
+
+* **Defect Liability Period:** 
+  * ""3 Year for Road and 1 Year for Other Works"" [TenderDocument.pdf p.57]
+
+* **When the Security Deposit is refunded:**
+  * ""The Security Deposit shall be refunded on completion of Defect Liability Period."" [TenderDocument.pdf p.50-51]",Defect Liability Period: 3 Year for Road and 1 Year for Other Works. The Security Deposit shall be refunded on completion of Defect Liability Period.,"[36, 46, 49, 50, 51, 57, 58]",1,1.79,False,0.999,
+q11,dev,TenderDocument.pdf,OK,How long must the bid remain valid after the bid submission closing date?,1/1,"Based on the provided document, the period of validity of the bid is mentioned as:
+* ""180 Days"" with the label ""Period of Validity of Bid"" [TenderDocument.pdf p.16].",180 Days,"[8, 9, 10, 11, 16, 17, 22, 35]",1,1.83,False,0.997,
+q12,dev,TenderDocument.pdf,OK,What is the period of validity of the submitted tender proposal?,1/1,"Based on the provided documents, the period of validity of the bid is:
+
+* **180 Days** [TenderDocument.pdf p.16] (labeled as ""Period of Validi | ty of Bid"" and ""Period of Validity of Bid"").",180 Days,"[9, 16, 17, 18, 44, 57, 62]",1,1.45,False,0.739,
+q13,dev,TenderDocument.pdf,WRONG,What are the account details specified for online EMD payment?,0/2,"Based on the provided documents, the following candidate numbers and labels are mentioned regarding account details:
+
+* **""Account Detail for Online EMD Payment""** with the value **""180 Days""** and **""Rs. 14821/-""** [TenderDocument.pdf p.16]. 
+
+Because the labels and values appear to be mismatched or unclear in the text, the exact account details are ambiguous.",Name of Account Holder: Cmo nagar Parishad Chhapiheda A/c; Account No.: 53046410126; Bank Name: State Bank of India Chhapiheda; IFS Code: SBIN0010807,"[4, 8, 9, 10, 16]",1,2.03,False,0.989,
+q14,dev,TenderDocument.pdf,OK,What formula is used to calculate the Bid Capacity of an applicant?,2/2,"Based on the provided documents, the formula used to calculate the Bid Capacity is:
+
+Bid Capacity = (1.5 A X B) - C [TenderDocument.pdf p.29]
+
+Where:
+* A = Maximum value of civil engineering works executed in any one year during the last five year (10% weightage per year shall be given to bring the value of work executed at present price level) [TenderDocument.pdf p.29]
+* B = Proposed contract period in years [TenderDocument.pdf p.29]
+* C = Amount of work in hand at present [TenderDocument.pdf p.29]",Bid Capacity = (1.5 A X B) - C,"[8, 9, 10, 11, 19, 28, 29, 30, 38, 51]",1,7.22,False,0.999,
+q15,dev,TenderDocument.pdf,OK,What is the exact quantity of cement and steel required for the construction of the community building?,0/0,I can't find this in the document.,,"[1, 3, 15, 19, 28, 64]",1,5.19,True,0.019,
+q16,dev,TenderDocument.pdf,CHECK,"What is the exact date, time, and venue for the pre-bid meeting?",0/0,"Based on the documents, the details for the pre-bid meeting are listed with blank spaces as follows:
+- ""Date .................... Time ............ Place ......................"" [TenderDocument.pdf p.15], [TenderDocument.pdf p.15]. 
+
+The text further notes: ""Details of venue, date and time would be mentioned in the Bid Data Sheet."" [TenderDocument.pdf p.7]",,"[5, 6, 7, 15, 16, 17]",1,3.63,False,0.984,
