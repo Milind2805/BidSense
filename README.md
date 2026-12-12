@@ -1,6 +1,6 @@
-# BidSense
+# CiteDoc
 
-Ask questions about construction tender documents and get answers with page citations. Built on real e-procurement tender PDFs (including scanned Hindi pages), using free tools only: local embeddings, a local reranker and the Gemini free tier.
+Ask questions about any document (PDF, Word, TXT or Markdown) and get answers with page citations. It was built and evaluated on real e-procurement tender PDFs, including scanned Hindi pages, which are a hard test case. It uses free tools only: local embeddings, a local reranker and the Gemini free tier.
 
 The focus of this project is **evaluation**: I wrote a question set first, then measured how each change to retrieval and prompting moved the answers, instead of judging by a few demo questions.
 
@@ -15,25 +15,26 @@ A: 180 days (Bid Data Sheet, TenderDocument.pdf p.16)
 
 ## How it works
 
-1. **Ingest** (`ingest.py`): text per page with PyMuPDF. Pages with almost no text are OCR'd with Tesseract (English + Hindi), after turning sideways scans upright. Running headers and footers are removed and the document is split into clauses at headings like `9.`, `C. Preparation of Bid` or `Annexure K`.
-2. **Index** (`build_index.py`): ~500-character search chunks cut from each page's text, plus table chunks where every value keeps its column header. Each chunk remembers its clause. Embeddings with `BAAI/bge-small-en-v1.5`, stored per PDF in `indexes/<name>/` (JSON + `.npy`). Only PDFs that changed are rebuilt.
+1. **Ingest** (`ingest.py`): PDFs are read page by page with PyMuPDF. Word files are read with python-docx, keeping Word's own page breaks when the file has them; TXT and Markdown files (and Word files without page breaks) are split into pages of about 3,000 characters. Word and Markdown headings start new sections. Pages with almost no text are OCR'd with Tesseract (English + Hindi), after turning sideways scans upright. Running headers and footers are removed and the document is split into sections at headings like `9.`, `C. Preparation of Bid`, `Annexure K` or `## Results`.
+2. **Index** (`build_index.py`): ~500-character search chunks cut from each page's text, plus table chunks where every value keeps its column header. Each chunk remembers its clause. Embeddings with `BAAI/bge-small-en-v1.5`, stored per document in `indexes/<name>/` (JSON + `.npy`; non-PDF files get `indexes/<name>_<ext>/`). Only files that changed are rebuilt.
 3. **Retrieve** (`query.py`): hybrid search (BM25 + embeddings, reciprocal rank fusion) over all PDFs or the ones you pick, top 15, then a cross-encoder reranker (`cross-encoder/ms-marco-MiniLM-L-6-v2`) orders them.
-4. **Rewrite only when unsure** (`ask.py`): if the best reranker score is low, Gemini rewrites the question into tender wording and the extra results are merged. Confident questions skip this call.
+4. **Rewrite only when unsure** (`ask.py`): if the best reranker score is low, Gemini rewrites the question into the wording a document would use and the extra results are merged. Confident questions skip this call.
 5. **Refuse early:** if nothing scores above the refusal threshold, the answer is "I can't find this in the document." without calling Gemini.
 6. **Context:** the best 10 chunks are sent; the top 3 are widened to their whole clause (when the clause is short) or to the chunks before and after, across page breaks. `[p.N]` marks inside an excerpt show where pages change.
-7. **Answer:** Gemini answers only from the excerpts and cites file and page.
+7. **Answer:** Gemini (`gemini-3.5-flash-lite`) answers only from the excerpts and cites file and page.
+   - **Second opinion on doubtful refusals:** if the fast model says it can't find the answer although search was confident (reranker score 0.5 or more, or a Hindi page), the stronger `gemini-3.5-flash` is asked once. In a partial test it fixed both dev questions where the fast model missed an answer that was in the excerpts. If its free quota is used up, the first answer is kept. `RAG_FALLBACK_MODEL=none` turns it off.
 8. **Check:** every cited page must be one that was sent, and every number in the answer must appear in the excerpts; otherwise the app shows a warning.
 9. **Cache:** repeated questions are answered from `cache/answers.json` without a Gemini call.
 
-### Key facts card
+### Overview card
 
-`facts.py` pulls EMD, bid validity, completion period, Defect Liability Period, key dates and more from one tender with a single Gemini call, with a page for each value. The app shows it when one document is selected.
+`facts.py` makes an overview of one document with a single Gemini call: what kind of document it is, a 2-3 sentence summary, and up to 8 key facts chosen for that kind of document (for a tender: EMD, deadlines, amounts; for a paper: dataset, method, main result), each with its page. Values whose numbers are not in the text are flagged. The app shows it when one document is selected.
 
-### Your own PDFs
+### Your own documents
 
-In the app, upload up to 3 tender PDFs (20 MB, 150 pages each). They are indexed in your session only (OCR included) and can be searched alone or together with the built-in tenders. Tick "Translate Hindi scanned pages" to add an English translation of Hindi pages (one Gemini call per page), which makes them searchable with English questions.
+In the app, upload up to 3 documents (PDF, Word, TXT or Markdown; 20 MB and 150 pages each). They are indexed in your session only (OCR included) and can be searched alone or together with the built-in samples. Tick "Translate Hindi scanned pages" to add an English translation of Hindi pages (one Gemini call per page), which makes them searchable with English questions.
 
-To add a PDF permanently, put it in `tender_rag/data/` and run `python build_index.py`.
+To add a document permanently, put it in `tender_rag/data/` and run `python build_index.py`.
 
 ## Evaluation
 
@@ -92,21 +93,21 @@ python eval_answers.py --split test
 ```bash
 cd tender_rag
 pip install -r requirements.txt     # also install Tesseract for OCR (packages.txt on Linux)
-python build_index.py               # index every PDF in data/ (first run downloads the models)
+python build_index.py               # index every document in data/ (first run downloads the models)
 python build_index.py --translate --force   # same, plus English translations of Hindi pages (needs GEMINI_API_KEY)
 export GEMINI_API_KEY=...           # PowerShell: $env:GEMINI_API_KEY="..."
-python facts.py                     # optional: key facts for each tender
+python facts.py                     # optional: overview of each document
 python ask.py                       # ask questions in the terminal
 streamlit run app.py                # the web app
 ```
 
 Commit the `indexes/` folder after building so the deployed app starts fast; otherwise it builds the index on its first start.
 
-Settings (environment variables, defaults in `ask.py`): `RAG_TOP_K=15`, `RAG_KEEP=10`, `RAG_EXPAND=3`, `RAG_SECTION_MAX=1800`, `RAG_REWRITE_BELOW=0.30`, `RAG_REFUSE_BELOW=0.02`, `RAG_MULTIQ=1`, `RAG_MODE=hybrid`, `RAG_RERANKER=cross-encoder/ms-marco-MiniLM-L-6-v2` (`none` turns it off).
+Settings (environment variables, defaults in `ask.py`): `RAG_TOP_K=15`, `RAG_KEEP=10`, `RAG_EXPAND=3`, `RAG_SECTION_MAX=1800`, `RAG_REWRITE_BELOW=0.30`, `RAG_REFUSE_BELOW=0.02`, `RAG_MULTIQ=1`, `RAG_MODE=hybrid`, `RAG_RERANKER=cross-encoder/ms-marco-MiniLM-L-6-v2` (`none` turns it off), `RAG_MODEL=gemini-3.5-flash-lite`, `RAG_FALLBACK_MODEL=gemini-3.5-flash` (`none` turns it off), `RAG_FALLBACK_ABOVE=0.5`.
 
 ## Stack
 
-Python · PyMuPDF · Tesseract OCR · sentence-transformers (bge-small embeddings, MiniLM cross-encoder) · BM25 · Gemini API (free tier) · Streamlit
+Python · PyMuPDF · python-docx · Tesseract OCR · sentence-transformers (bge-small embeddings, MiniLM cross-encoder) · BM25 · Gemini API (free tier) · Streamlit
 
 ## What I'd do next
 
