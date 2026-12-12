@@ -6,12 +6,6 @@ The focus of this project is **evaluation**: I wrote a question set first, then 
 
 [Live Demo](https://tenderrag-kfh9jgdadjg9jgyasb6dtz.streamlit.app/)
 
-## Example
-
-```
-Q: How long must the bid remain valid after the bid submission closing date?
-A: 180 days (Bid Data Sheet, TenderDocument.pdf p.16)
-```
 
 ## How it works
 
