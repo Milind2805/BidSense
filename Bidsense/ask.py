@@ -1,8 +1,3 @@
-# ask.py
-# Answer a question: retrieve, rerank, (maybe) rewrite the query, build context, ask Gemini,
-# then check the citations and numbers in the answer.
-#
-#   python ask.py
 import hashlib
 import json
 import logging
