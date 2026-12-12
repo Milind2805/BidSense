@@ -6,6 +6,12 @@ The focus of this project is **evaluation**: I wrote a question set first, then 
 
 [Live Demo](https://citedoc-ueraak2g4ap6u7fgt2bbht.streamlit.app/)
 
+## Example
+
+```
+Q: How long must the bid remain valid after the bid submission closing date?
+A: 180 days (Bid Data Sheet, TenderDocument.pdf p.16)
+```
 
 ## How it works
 
@@ -28,7 +34,7 @@ The focus of this project is **evaluation**: I wrote a question set first, then 
 
 In the app, upload up to 3 documents (PDF, Word, TXT or Markdown; 20 MB and 150 pages each). They are indexed in your session only (OCR included) and can be searched alone or together with the built-in samples. Tick "Translate Hindi scanned pages" to add an English translation of Hindi pages (one Gemini call per page), which makes them searchable with English questions.
 
-To add a document permanently, put it in `tender_rag/data/` and run `python build_index.py`.
+To add a document permanently, put it in `Bidsense/data/` and run `python build_index.py`.
 
 ## Evaluation
 
@@ -85,7 +91,7 @@ python eval_answers.py --split test
 ## Run it
 
 ```bash
-cd tender_rag
+cd Bidsense
 pip install -r requirements.txt     # also install Tesseract for OCR (packages.txt on Linux)
 python build_index.py               # index every document in data/ (first run downloads the models)
 python build_index.py --translate --force   # same, plus English translations of Hindi pages (needs GEMINI_API_KEY)
